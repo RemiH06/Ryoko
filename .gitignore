@@ -1,7 +1,28 @@
-/Cypher.txt
-/Ryokou
-__pycache__/
+# Datos: la base SQLite y los Excel viejos no se versionan
+/data/
+/Ryokou/
+legacy/Cypher.txt
 
+# Python y Jupyter
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+
+# R
 .Rproj.user
 .RData
 .Rhistory
+
+# Elixir (app/)
+/app/_build/
+/app/deps/
+/app/.elixir_ls/
+/app/priv/static/assets/
+/app/priv/static/cache_manifest.json
+/app/erl_crash.dump
+
+# Secretos y contexto local
+.env
+CLAUDE.md
+steps.md
+plan.md
