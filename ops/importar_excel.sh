@@ -10,5 +10,5 @@ docker run --rm -v "$PWD/data:/d" -v "$SQL:/importacion.sql:ro" alpine:3.23 sh -
   mkdir -p /d/respaldos &&
   sqlite3 /d/ryoko.db ".backup /d/respaldos/antes-de-importar.db" &&
   sqlite3 /d/ryoko.db < /importacion.sql &&
-  sqlite3 /d/ryoko.db "SELECT count(*) || \" consultas, \" || (SELECT count(*) FROM vuelos) || \" vuelos\" FROM consultas" &&
+  echo "consultas y vuelos:" && sqlite3 /d/ryoko.db "SELECT count(*), (SELECT count(*) FROM vuelos) FROM consultas" &&
   chown -R 65534:65534 /d'
