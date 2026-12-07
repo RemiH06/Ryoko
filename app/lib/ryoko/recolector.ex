@@ -36,8 +36,8 @@ defmodule Ryoko.Recolector do
     config = Keyword.merge(Application.get_env(:ryoko, __MODULE__, []), opts)
 
     estado = %{
-      concurrencia: Keyword.get(config, :concurrencia, 3),
-      espera_ms: Keyword.get(config, :espera_ms, 2_500..7_000),
+      concurrencia: Keyword.get(config, :concurrencia, 2),
+      espera_ms: Keyword.get(config, :espera_ms, 3_000..8_000),
       lote: Keyword.get(config, :lote, 60),
       intervalo_ms: Keyword.get(config, :intervalo_ms, :timer.minutes(10)),
       buscar: Keyword.get(config, :buscar, &Flights.buscar/4),

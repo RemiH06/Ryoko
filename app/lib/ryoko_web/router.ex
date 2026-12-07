@@ -17,7 +17,8 @@ defmodule RyokoWeb.Router do
   scope "/", RyokoWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
+    live "/", RutasLive
+    live "/rutas/:id", RutaLive
   end
 
   # Other scopes may use custom stacks.

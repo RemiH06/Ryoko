@@ -41,7 +41,7 @@ if config_env() == :prod do
   # RYOKO_RECOLECTOR=0 deja el panel arriba sin consultar Google
   config :ryoko, Ryoko.Recolector,
     activo: System.get_env("RYOKO_RECOLECTOR", "1") == "1",
-    concurrencia: String.to_integer(System.get_env("RYOKO_CONCURRENCIA", "3"))
+    concurrencia: String.to_integer(System.get_env("RYOKO_CONCURRENCIA", "2"))
 
   database_path =
     System.get_env("DATABASE_PATH") ||

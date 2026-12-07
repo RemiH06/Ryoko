@@ -29,14 +29,14 @@ defmodule Ryoko.Google.Flights do
     opciones =
       [
         headers: [{"user-agent", @agente}, {"accept-language", "en-US,en;q=0.9"}],
-        redirect: false,
+        max_redirects: 3,
         retry: false,
         receive_timeout: 30_000
       ] ++ Application.get_env(:ryoko, :req_opciones, [])
 
     case Req.get(url, opciones) do
       {:ok, %{status: 200, body: html}} -> parsear(html)
-      {:ok, %{status: status}} when status in [302, 403, 429, 503] -> {:error, {:bloqueo, status}}
+      {:ok, %{status: status}} when status in [403, 429, 503] -> {:error, {:bloqueo, status}}
       {:ok, %{status: status}} -> {:error, {:http, status}}
       {:error, excepcion} -> {:error, {:red, Exception.message(excepcion)}}
     end
