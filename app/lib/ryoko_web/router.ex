@@ -21,6 +21,10 @@ defmodule RyokoWeb.Router do
     live "/rutas/:id", RutaLive
   end
 
+  scope "/", RyokoWeb do
+    get "/salud", SaludController, :show
+  end
+
   # Other scopes may use custom stacks.
   # scope "/api", RyokoWeb do
   #   pipe_through :api

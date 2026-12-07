@@ -26,14 +26,18 @@ defmodule RyokoWeb.RutaLive do
     graficas = %{
       "g-salidas" => %{series: Estadisticas.por_salida(vigentes)},
       "g-evolucion" => evolucion(Estadisticas.evolucion(id)),
-      "g-anticipacion" => barras(Estadisticas.anticipacion(id), &"#{&1.semana} sem", &"#{&1.n} consultas"),
+      "g-anticipacion" =>
+        barras(Estadisticas.anticipacion(id), &"#{&1.semana} sem", &"#{&1.n} consultas"),
       "g-dias" => barras(Estadisticas.por_dia_semana(vigentes), & &1.dia, &"#{&1.n} viajes")
     }
 
     # Las gráficas ya montadas se actualizan por evento (el hook ignora el DOM)
     socket =
       if socket.assigns[:graficas],
-        do: Enum.reduce(graficas, socket, fn {gid, d}, s -> push_event(s, "grafica", %{id: gid, datos: d}) end),
+        do:
+          Enum.reduce(graficas, socket, fn {gid, d}, s ->
+            push_event(s, "grafica", %{id: gid, datos: d})
+          end),
         else: socket
 
     assign(socket,
@@ -91,7 +95,10 @@ defmodule RyokoWeb.RutaLive do
   end
 
   @impl true
-  def handle_info({:rastreo, {:consulta, id}}, %{assigns: %{ruta: %{id: id}, refresco: false}} = socket) do
+  def handle_info(
+        {:rastreo, {:consulta, id}},
+        %{assigns: %{ruta: %{id: id}, refresco: false}} = socket
+      ) do
     Process.send_after(self(), :refrescar, @refresco_ms)
     {:noreply, assign(socket, refresco: true)}
   end
@@ -101,7 +108,8 @@ defmodule RyokoWeb.RutaLive do
 
   def handle_info({:rastreo, _}, socket), do: {:noreply, socket}
 
-  def handle_info(:refrescar, socket), do: {:noreply, socket |> assign(refresco: false) |> cargar()}
+  def handle_info(:refrescar, socket),
+    do: {:noreply, socket |> assign(refresco: false) |> cargar()}
 
   @impl true
   def render(assigns) do
@@ -138,7 +146,11 @@ defmodule RyokoWeb.RutaLive do
       >
         <.input field={@form[:nombre]} label="Nombre" />
         <.input field={@form[:estancias]} label="Noches de cada viaje" />
-        <.input field={@form[:horizonte_dias]} type="number" label="Días hacia adelante (máximo 330)" />
+        <.input
+          field={@form[:horizonte_dias]}
+          type="number"
+          label="Días hacia adelante (máximo 330)"
+        />
         <.input field={@form[:activa]} type="checkbox" label="Rastrear esta ruta" />
         <div class="sm:col-span-2">
           <button
@@ -218,7 +230,9 @@ defmodule RyokoWeb.RutaLive do
         />
         <section class="rounded-md border border-borde bg-sup p-4" aria-labelledby="t-aerolineas">
           <h2 id="t-aerolineas" class="font-medium">Aerolíneas de la última semana</h2>
-          <p class="text-xs text-tinta-2">Precio del viaje redondo en los itinerarios que mostró Google.</p>
+          <p class="text-xs text-tinta-2">
+            Precio del viaje redondo en los itinerarios que mostró Google.
+          </p>
           <table id="tabla-aerolineas" class="mt-3 w-full text-sm">
             <thead class="text-left text-xs text-tinta-2">
               <tr>
@@ -235,7 +249,9 @@ defmodule RyokoWeb.RutaLive do
               </tr>
             </tbody>
           </table>
-          <p :if={@aerolineas == []} class="mt-2 text-sm text-tinta-2">Sin vuelos en la última semana.</p>
+          <p :if={@aerolineas == []} class="mt-2 text-sm text-tinta-2">
+            Sin vuelos en la última semana.
+          </p>
         </section>
       </div>
 
@@ -268,7 +284,9 @@ defmodule RyokoWeb.RutaLive do
             </tbody>
           </table>
         </div>
-        <p :if={@baratos == []} class="px-4 pb-4 text-sm text-tinta-2">Todavía no hay consultas de esta ruta.</p>
+        <p :if={@baratos == []} class="px-4 pb-4 text-sm text-tinta-2">
+          Todavía no hay consultas de esta ruta.
+        </p>
       </section>
     </Layouts.app>
     """

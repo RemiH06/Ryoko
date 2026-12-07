@@ -36,6 +36,7 @@ defmodule RyokoWeb.Endpoint do
     plug Phoenix.Ecto.CheckRepoStatus, otp_app: :ryoko
   end
 
+  plug RyokoWeb.SoloTailnet
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 

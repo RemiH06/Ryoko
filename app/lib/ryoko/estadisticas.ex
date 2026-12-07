@@ -35,8 +35,11 @@ defmodule Ryoko.Estadisticas do
       minimo: minimo,
       mediana: mediana(precios),
       viajes: length(vigentes),
-      observaciones: valor("SELECT count(*) FROM consultas WHERE ruta_id = ?1 AND estado = 'ok'", [ruta_id]),
-      ultima: valor("SELECT max(observada_en) FROM consultas WHERE ruta_id = ?1", [ruta_id]) |> a_fecha_hora(),
+      observaciones:
+        valor("SELECT count(*) FROM consultas WHERE ruta_id = ?1 AND estado = 'ok'", [ruta_id]),
+      ultima:
+        valor("SELECT max(observada_en) FROM consultas WHERE ruta_id = ?1", [ruta_id])
+        |> a_fecha_hora(),
       rango: rango_google(vigentes)
     }
   end
@@ -85,7 +88,10 @@ defmodule Ryoko.Estadisticas do
     |> Enum.group_by(& &1.noches)
     |> Enum.sort()
     |> Enum.map(fn {noches, viajes} ->
-      %{nombre: "#{noches} noches", puntos: Enum.map(viajes, &[Date.to_iso8601(&1.salida), &1.precio])}
+      %{
+        nombre: "#{noches} noches",
+        puntos: Enum.map(viajes, &[Date.to_iso8601(&1.salida), &1.precio])
+      }
     end)
   end
 
@@ -107,7 +113,9 @@ defmodule Ryoko.Estadisticas do
     )
     |> Enum.group_by(fn [dia, _] -> dia end, fn [_, p] -> p end)
     |> Enum.sort()
-    |> Enum.map(fn {dia, precios} -> %{dia: dia, minimo: Enum.min(precios), mediana: mediana(precios)} end)
+    |> Enum.map(fn {dia, precios} ->
+      %{dia: dia, minimo: Enum.min(precios), mediana: mediana(precios)}
+    end)
   end
 
   @doc "Mediana por semanas de anticipación (días entre la observación y la salida)."
@@ -122,7 +130,9 @@ defmodule Ryoko.Estadisticas do
     )
     |> Enum.group_by(fn [s, _] -> s end, fn [_, p] -> p end)
     |> Enum.sort()
-    |> Enum.map(fn {semana, precios} -> %{semana: semana, mediana: mediana(precios), n: length(precios)} end)
+    |> Enum.map(fn {semana, precios} ->
+      %{semana: semana, mediana: mediana(precios), n: length(precios)}
+    end)
   end
 
   @dias ~w(Domingo Lunes Martes Miércoles Jueves Viernes Sábado)

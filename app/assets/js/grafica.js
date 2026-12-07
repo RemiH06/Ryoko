@@ -18,6 +18,10 @@ const pesos = v =>
 const pesosCortos = v =>
   v >= 1000 ? "$" + (v / 1000).toLocaleString("es-MX", {maximumFractionDigits: 1}) + " mil" : "$" + v
 
+// Las fechas llegan como "AAAA-MM-DD" (medianoche UTC): se formatean en UTC para no correr un día
+const fechaCorta = v =>
+  new Date(v).toLocaleDateString("es-MX", {day: "numeric", month: "short", timeZone: "UTC"})
+
 function base() {
   const tinta2 = css("--color-tinta-2")
   return {
@@ -51,7 +55,13 @@ function opcionesTiempo(datos) {
       axisPointer: {type: "line", lineStyle: {color: css("--color-tinta-2")}},
       valueFormatter: pesos,
     },
-    xAxis: {type: "time", ...b.axisCommon, splitLine: {show: false}},
+    xAxis: {
+      type: "time",
+      minInterval: 86400000,
+      ...b.axisCommon,
+      axisLabel: {...b.axisCommon.axisLabel, formatter: fechaCorta, hideOverlap: true},
+      splitLine: {show: false},
+    },
     yAxis: {
       type: "value",
       scale: true,

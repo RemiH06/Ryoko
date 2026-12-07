@@ -49,7 +49,9 @@ defmodule RyokoWeb.Recoleccion do
         </div>
         <button
           id="boton-recolector"
-          phx-click={if @recolector.pausado or @recolector.pausado_hasta, do: "reanudar", else: "pausar"}
+          phx-click={
+            if @recolector.pausado or @recolector.pausado_hasta, do: "reanudar", else: "pausar"
+          }
           class="inline-flex items-center gap-1.5 rounded-md border border-borde px-3 py-1.5 text-sm transition-colors hover:border-ambar hover:text-ambar"
         >
           <%= if @recolector.pausado or @recolector.pausado_hasta do %>

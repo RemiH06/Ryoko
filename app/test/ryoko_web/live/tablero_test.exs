@@ -11,11 +11,26 @@ defmodule RyokoWeb.TableroTest do
     salida = Date.add(Date.utc_today(), 10)
 
     for {noches, precio} <- [{3, 1900}, {7, 2400}] do
-      Rastreo.registrar(ruta, salida, Date.add(salida, noches), {:ok,
-       %{
-         vuelos: [%{precio: precio, aerolinea: "Viva", origen: "GDL", destino: "MEX", escalas: 0, duracion_min: 80, destacado: true}],
-         perspectiva: %{nivel: 2, tipico: 2000, rango_min: 1500, rango_max: 2500}
-       }})
+      Rastreo.registrar(
+        ruta,
+        salida,
+        Date.add(salida, noches),
+        {:ok,
+         %{
+           vuelos: [
+             %{
+               precio: precio,
+               aerolinea: "Viva",
+               origen: "GDL",
+               destino: "MEX",
+               escalas: 0,
+               duracion_min: 80,
+               destacado: true
+             }
+           ],
+           perspectiva: %{nivel: 2, tipico: 2000, rango_min: 1500, rango_max: 2500}
+         }}
+      )
     end
 
     %{ruta: ruta}
@@ -32,11 +47,15 @@ defmodule RyokoWeb.TableroTest do
     view |> element("#boton-alta") |> render_click()
 
     assert view
-           |> form("#form-ruta", ruta: %{nombre: "Mala", origen: "Lima", destino: "MEX", estancias: "7"})
+           |> form("#form-ruta",
+             ruta: %{nombre: "Mala", origen: "Lima", destino: "MEX", estancias: "7"}
+           )
            |> render_change() =~ "código no válido"
 
     view
-    |> form("#form-ruta", ruta: %{nombre: "GDL a Lima", origen: "gdl", destino: "lim", estancias: "10"})
+    |> form("#form-ruta",
+      ruta: %{nombre: "GDL a Lima", origen: "gdl", destino: "lim", estancias: "10"}
+    )
     |> render_submit()
 
     assert Enum.any?(Rastreo.listar_rutas(), &(&1.destino == "LIM"))
@@ -52,7 +71,10 @@ defmodule RyokoWeb.TableroTest do
     {:ok, view, _} = live(conn, ~p"/rutas/#{ruta.id}")
     assert has_element?(view, "#dato-minimo", "$1,900")
     assert has_element?(view, "#dato-rango", "Dentro del rango")
-    for g <- ~w(g-salidas g-evolucion g-anticipacion g-dias), do: assert(has_element?(view, "##{g}"))
+
+    for g <- ~w(g-salidas g-evolucion g-anticipacion g-dias),
+        do: assert(has_element?(view, "##{g}"))
+
     assert has_element?(view, "#tabla-baratos", "Viva")
     assert has_element?(view, "#tabla-aerolineas", "Viva")
   end
@@ -65,7 +87,9 @@ defmodule RyokoWeb.TableroTest do
   end
 
   test "ruta sin datos no truena", %{conn: conn} do
-    {:ok, vacia} = Rastreo.crear_ruta(%{nombre: "Vacía", origen: "GDL", destino: "TIJ", estancias: "5"})
+    {:ok, vacia} =
+      Rastreo.crear_ruta(%{nombre: "Vacía", origen: "GDL", destino: "TIJ", estancias: "5"})
+
     {:ok, view, _} = live(conn, ~p"/rutas/#{vacia.id}")
     assert has_element?(view, "#dato-minimo", "Sin datos")
   end

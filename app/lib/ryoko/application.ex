@@ -18,6 +18,7 @@ defmodule Ryoko.Application do
         {Task.Supervisor, name: Ryoko.Tareas}
       ] ++
         recolector() ++
+        respaldo() ++
         [
           RyokoWeb.Endpoint
         ]
@@ -43,6 +44,10 @@ defmodule Ryoko.Application do
     if Application.get_env(:ryoko, Ryoko.Recolector, [])[:activo] == false,
       do: [],
       else: [{Task, &Ryoko.Rastreo.sembrar_si_vacio/0}, Ryoko.Recolector]
+  end
+
+  defp respaldo do
+    if Application.get_env(:ryoko, Ryoko.Respaldo), do: [Ryoko.Respaldo], else: []
   end
 
   defp skip_migrations?() do

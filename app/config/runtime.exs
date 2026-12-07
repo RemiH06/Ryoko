@@ -38,6 +38,13 @@ if config_env() == :dev do
 end
 
 if config_env() == :prod do
+  # Logins de Tailscale que pueden abrir el tablero (RyokoWeb.SoloTailnet)
+  if usuarios = System.get_env("RYOKO_USUARIOS") do
+    config :ryoko, :usuarios_permitidos, String.split(usuarios, ",", trim: true)
+  end
+
+  config :ryoko, Ryoko.Respaldo, carpeta: System.get_env("RYOKO_RESPALDOS", "/data/respaldos")
+
   # RYOKO_RECOLECTOR=0 deja el panel arriba sin consultar Google
   config :ryoko, Ryoko.Recolector,
     activo: System.get_env("RYOKO_RECOLECTOR", "1") == "1",

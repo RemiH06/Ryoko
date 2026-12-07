@@ -1,0 +1,39 @@
+# Producción de Ryoko en Pixilate (WSL, ~/srv/ryoko). Secretos en .env (ver .env.example).
+#
+#   docker compose up -d --build
+#
+# Solo escucha en 127.0.0.1:8007; `tailscale serve --https=8007` (en Windows) lo
+# publica a la tailnet. Nada público.
+name: ryoko
+
+services:
+  ryoko:
+    build: ./app
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:8007:4000"
+    volumes:
+      # Base y respaldos diarios: ./data/ryoko.db y ./data/respaldos/
+      - ./data:/data
+    environment:
+      DATABASE_PATH: /data/ryoko.db
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?falta SECRET_KEY_BASE en .env}
+      PHX_HOST: ${PHX_HOST:?falta PHX_HOST en .env}
+      PHX_SERVER: "true"
+      RYOKO_USUARIOS: ${RYOKO_USUARIOS:?falta RYOKO_USUARIOS en .env}
+      RYOKO_CONCURRENCIA: ${RYOKO_CONCURRENCIA:-2}
+      RYOKO_RECOLECTOR: ${RYOKO_RECOLECTOR:-1}
+      # Sin distribución de Erlang: nadie en la red de Docker puede abrir una consola remota
+      RELEASE_DISTRIBUTION: none
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:4000/salud"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

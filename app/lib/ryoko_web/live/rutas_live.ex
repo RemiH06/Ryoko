@@ -72,7 +72,8 @@ defmodule RyokoWeb.RutasLive do
     {:noreply, assign(socket, refresco: true)}
   end
 
-  def handle_info(:refrescar, socket), do: {:noreply, socket |> assign(refresco: false) |> cargar()}
+  def handle_info(:refrescar, socket),
+    do: {:noreply, socket |> assign(refresco: false) |> cargar()}
 
   @impl true
   def render(assigns) do
@@ -88,7 +89,10 @@ defmodule RyokoWeb.RutasLive do
             phx-click="alternar_alta"
             class="inline-flex items-center gap-1.5 rounded-md border border-borde px-3 py-1.5 text-sm transition-colors hover:border-ambar hover:text-ambar"
           >
-            <.icon name={if @mostrar_alta, do: "hero-x-mark-mini", else: "hero-plus-mini"} class="size-4" />
+            <.icon
+              name={if @mostrar_alta, do: "hero-x-mark-mini", else: "hero-plus-mini"}
+              class="size-4"
+            />
             {if @mostrar_alta, do: "Cerrar", else: "Agregar ruta"}
           </button>
         </div>
@@ -105,7 +109,10 @@ defmodule RyokoWeb.RutasLive do
           <span class="sr-only">Acciones</span>
         </div>
 
-        <ul id="rutas" class="divide-y divide-borde overflow-hidden rounded-md border border-borde bg-sup">
+        <ul
+          id="rutas"
+          class="divide-y divide-borde overflow-hidden rounded-md border border-borde bg-sup"
+        >
           <li :for={ruta <- @rutas} id={"ruta-#{ruta.id}"}>
             <.fila ruta={ruta} resumen={@resumen[ruta.id]} />
           </li>
