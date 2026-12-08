@@ -15,12 +15,18 @@ const css = name => getComputedStyle(document.documentElement).getPropertyValue(
 const pesos = v =>
   v == null ? "sin dato" : "$" + Math.round(v).toLocaleString("es-MX")
 
+// Arriba de $10,000 se abrevia; abajo, la cifra completa para que no se repitan etiquetas
 const pesosCortos = v =>
-  v >= 1000 ? "$" + (v / 1000).toLocaleString("es-MX", {maximumFractionDigits: 1}) + " mil" : "$" + v
+  v >= 10000
+    ? "$" + (v / 1000).toLocaleString("es-MX", {maximumFractionDigits: 1}) + " mil"
+    : "$" + Math.round(v).toLocaleString("es-MX")
 
 // Las fechas llegan como "AAAA-MM-DD" (medianoche UTC): se formatean en UTC para no correr un día
-const fechaCorta = v =>
-  new Date(v).toLocaleDateString("es-MX", {day: "numeric", month: "short", timeZone: "UTC"})
+const fechaCorta = v => {
+  const d = new Date(v)
+  const otroAño = d.getUTCFullYear() !== new Date().getFullYear()
+  return d.toLocaleDateString("es-MX", {day: "numeric", month: "short", year: otroAño ? "2-digit" : undefined, timeZone: "UTC"})
+}
 
 function base() {
   const tinta2 = css("--color-tinta-2")
@@ -111,7 +117,10 @@ function opcionesBarras(datos) {
 // más caro, gris si el intervalo cruza el cero. El signo va siempre en el texto, no solo en el color.
 function opcionesDivergente(datos) {
   const b = base()
-  const pct = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toLocaleString("es-MX", {maximumFractionDigits: 1}) + " %"
+  // Dos decimales para efectos chicos: con uno, ±0.04 % se leería como "0 %"
+  const pct = v =>
+    (v > 0 ? "+" : v < 0 ? "−" : "") +
+    Math.abs(v).toLocaleString("es-MX", {maximumFractionDigits: Math.abs(v) < 1 ? 2 : 1}) + " %"
   const color = (v, ic) =>
     v + ic < 0 ? css("--color-serie-1") : v - ic > 0 ? css("--color-caro") : css("--color-neutro")
   return {

@@ -6,7 +6,9 @@ defmodule RyokoWeb.Recoleccion do
 
   @doc "Estado del recolector, o nil si no está corriendo (pruebas, RYOKO_RECOLECTOR=0)."
   def estado do
-    if Process.whereis(Recolector), do: Recolector.estado()
+    # El contador sale de la base: el del proceso se reinicia con cada despliegue
+    if Process.whereis(Recolector),
+      do: Map.put(Recolector.estado(), :hechas_hoy, Ryoko.Rastreo.consultas_de_hoy())
   end
 
   def ejecutar("pausar"), do: Process.whereis(Recolector) && Recolector.pausar()
@@ -45,8 +47,9 @@ defmodule RyokoWeb.Recoleccion do
                 Al día: espera la siguiente ronda
             <% end %>
           </span>
-          <span class="cifra text-tinta-2">· {@recolector.hechas_hoy} consultas hoy</span>
+           <span class="cifra text-tinta-2">· {@recolector.hechas_hoy} consultas hoy</span>
         </div>
+        
         <button
           id="boton-recolector"
           phx-click={

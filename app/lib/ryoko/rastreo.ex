@@ -200,6 +200,13 @@ defmodule Ryoko.Rastreo do
     |> Enum.map(fn {x, _} -> x end)
   end
 
+  @doc "Consultas hechas hoy (día de Guadalajara, UTC-6), de cualquier estado."
+  def consultas_de_hoy(ahora \\ DateTime.utc_now()) do
+    local = DateTime.add(ahora, -6 * 3600)
+    desde = local |> DateTime.to_date() |> DateTime.new!(~T[06:00:00])
+    Repo.aggregate(from(c in Consulta, where: c.observada_en >= ^desde), :count)
+  end
+
   ## Registro
 
   @doc "Guarda el resultado de una búsqueda (éxito o error) con sus vuelos."
