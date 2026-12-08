@@ -62,6 +62,23 @@ bash ops/desplegar.sh
 
 It listens only on `127.0.0.1:8007` and is meant to be published privately (for example with `tailscale serve`); `RYOKO_USUARIOS` restricts it to the listed Tailscale logins. The database is backed up daily to `data/respaldos/` (last 7 days).
 
+### Backups
+
+The app writes a consistent copy every day with `VACUUM INTO` to `data/respaldos/`, on the same disk as the database. `ops/respaldo-remoto.sh` sends the newest one, gzipped, to another machine over SSH and checks the sha256 it answers. On the receiving side the key is limited to `ops/recibir-respaldo-ryoko`:
+
+```
+restrict,command="/usr/local/bin/recibir-respaldo-ryoko" ssh-ed25519 AAAA... respaldo-ryoko@server
+```
+
+The receiver gets the expected sha256 as the SSH command, stores stdin only if it matches (a cut connection leaves nothing behind), keeps the last 14 and has a 2 GiB cap. Whoever takes the server and its key gets no shell and cannot read or delete older copies. Cron on the server, with an `@reboot` line in case the machine was off:
+
+```
+30 4 * * * bash $HOME/srv/ryoko/ops/respaldo-remoto.sh >> $HOME/srv/ryoko-respaldo.log 2>&1
+@reboot sleep 900; bash $HOME/srv/ryoko/ops/respaldo-remoto.sh --si-falta >> $HOME/srv/ryoko-respaldo.log 2>&1
+```
+
+Restore: `gunzip -c ryoko-*.db.gz > data/ryoko.db` with the service stopped, owned by 65534; check it first with `pragma integrity_check` and by starting the image on a copy with `RYOKO_RECOLECTOR=0` and `--network none`.
+
 ## Features
 
 - Background price collection for any number of routes, with several airports per side (`MEX,NLU`) or a whole city (`/m/07dfk` is Tokyo).

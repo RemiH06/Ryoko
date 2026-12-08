@@ -1,0 +1,34 @@
+#!/bin/sh
+# Comando forzado de la llave de respaldos de Ryoko en frambuesa-yi
+# (/usr/local/bin/recibir-respaldo-ryoko, usuario respaldos): recibe la base
+# comprimida por stdin, la guarda con nombre puesto aquí, conserva las últimas
+# 14 y responde su sha256. Tope de 2 GiB para no llenar la microSD.
+#
+# El emisor pide como "comando" el sha256 que espera (llega en
+# SSH_ORIGINAL_COMMAND): si la conexión se corta, stdin termina antes y el
+# archivo truncado no se guarda ni desplaza a uno bueno.
+set -eu
+esperado="${SSH_ORIGINAL_COMMAND:-}"
+case "$esperado" in
+  *[!0-9a-f]*|"") echo "falta el sha256 esperado" >&2; exit 1 ;;
+esac
+if [ "${#esperado}" -ne 64 ]; then echo "falta el sha256 esperado" >&2; exit 1; fi
+dir=/srv/respaldos/ryoko
+tope=2147483648
+umask 077
+f="$dir/ryoko-$(date +%Y%m%d-%H%M%S).db.gz"
+# Temporal con el PID: dos sesiones en el mismo segundo no se pisan
+t="$f.$$.tmp"
+trap 'rm -f "$t"' EXIT
+# PIPE: con la sesión cortada, escribir el error en stderr mata sin pasar por EXIT
+trap 'exit 1' HUP INT TERM PIPE
+find "$dir" -name '*.tmp' -mmin +60 -delete
+head -c "$((tope + 1))" > "$t"
+tam=$(stat -c %s "$t")
+if [ "$tam" -eq 0 ]; then echo "respaldo vacio" >&2; exit 1; fi
+if [ "$tam" -gt "$tope" ]; then echo "excede 2 GiB" >&2; exit 1; fi
+sha=$(sha256sum "$t" | cut -d' ' -f1)
+if [ "$sha" != "$esperado" ]; then echo "llegó incompleto: $sha" >&2; exit 1; fi
+mv "$t" "$f"
+ls -1t "$dir"/ryoko-*.db.gz | tail -n +15 | xargs -r rm --
+echo "$sha"
