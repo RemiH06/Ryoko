@@ -156,6 +156,16 @@ defmodule Ryoko.CuandoComprar do
           do: {viaje, semana, log}
 
     ultima = filas |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end)
+
+    # Un viaje visto en una sola semana no dice nada de la curva: su nivel se
+    # come esa semana entera y su desviación sale 0 exacto
+    varias =
+      filas
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.filter(fn {_, ws} -> ws |> Enum.uniq() |> length() >= 2 end)
+      |> MapSet.new(&elem(&1, 0))
+
+    filas = Enum.filter(filas, fn {v, _, _} -> MapSet.member?(varias, v) end)
     tramo = tramo_continuo(filas)
     filas = Enum.filter(filas, fn {_, w, _} -> w in tramo end)
 
