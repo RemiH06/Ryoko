@@ -60,6 +60,14 @@ defmodule Ryoko.RastreoTest do
     assert length(Rastreo.pendientes(@hoy, 1000)) == 10 * 2
   end
 
+  test "no pide viajes cuyo regreso Google ya no busca" do
+    ruta(%{estancias: "3, 29", horizonte_dias: 330})
+    regresos = Rastreo.pendientes(@hoy, 10_000) |> Enum.map(fn {_, _, re} -> re end)
+    assert Enum.max(Enum.map(regresos, &Date.diff(&1, @hoy))) == 328
+    # 330 salidas con 3 noches caben hasta la 325; con 29 noches, hasta la 299
+    assert length(regresos) == 325 + 299
+  end
+
   test "una observación buena saca el viaje del día; un error no" do
     r = ruta()
     ahora = DateTime.new!(@hoy, ~T[08:00:00])

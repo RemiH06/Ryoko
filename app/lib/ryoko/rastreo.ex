@@ -5,7 +5,8 @@ defmodule Ryoko.Rastreo do
   ## Qué se consulta y cada cuándo
 
   Cada ruta activa genera un viaje por cada día de salida dentro de su
-  horizonte y cada estancia (`salida + noches = regreso`). Un viaje vuelve a
+  horizonte y cada estancia (`salida + noches = regreso`), siempre que el
+  regreso caiga a 328 días o menos (más lejos, Google no busca). Un viaje vuelve a
   consultarse cuando su última observación buena es más vieja que su
   frescura, que depende de qué tan lejos está la salida:
 
@@ -31,6 +32,10 @@ defmodule Ryoko.Rastreo do
 
   @max_vuelos 30
   @max_errores_dia 3
+  # Google no busca viajes que regresan a más de ~329 días (medido en producción
+  # el 2026-12-07: con regreso más lejos, la página llega sin vuelos). Sin este
+  # tope, cada estancia larga pedía hasta 3 veces al día viajes imposibles.
+  @limite_google 328
 
   @rutas_iniciales [
     %{nombre: "Guadalajara → Tokio", origen: "GDL", destino: "/m/07dfk", estancias: "15,22,29"},
@@ -123,6 +128,7 @@ defmodule Ryoko.Rastreo do
             noches <- Ruta.estancias_lista(ruta),
             salida = Date.add(hoy, dias),
             regreso = Date.add(salida, noches),
+            Date.diff(regreso, hoy) <= @limite_google,
             clave = {ruta.id, salida, regreso},
             not MapSet.member?(ya, clave),
             toca?(Map.get(ultimas, clave), hoy, frescura(dias)),
