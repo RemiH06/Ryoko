@@ -381,7 +381,7 @@ defmodule RyokoWeb.RutaLive do
         <.panel
           id="g-anticipacion"
           titulo="Con cuánta anticipación compras"
-          nota="Semanas entre la compra y la salida, contra el promedio del mismo viaje: se descuenta cuánto cuesta cada viaje para que no se mezclen temporadas. Incluye el historial de Google."
+          nota="Semanas entre la compra y la salida, contra el promedio del mismo viaje: se descuenta cuánto cuesta cada viaje para que no se mezclen temporadas. Incluye el historial de Google. Con pocos meses de datos, también carga si el mercado entero subió o bajó en ese tiempo."
           tipo="divergente"
           datos={@graficas["g-anticipacion"]}
           ancho
