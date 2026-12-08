@@ -79,7 +79,9 @@ defmodule Ryoko.CuandoComprar do
   """
   def mejor(efectos) do
     efectos
-    |> Enum.filter(&((&1.efecto && &1.efecto + &1.ic < 0) and &1.efecto <= -@minimo_pct))
+    |> Enum.filter(
+      &(is_number(&1.efecto) and &1.efecto + &1.ic < 0 and &1.efecto <= -@minimo_pct)
+    )
     |> Enum.min_by(& &1.efecto, fn -> nil end)
   end
 
