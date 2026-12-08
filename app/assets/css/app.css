@@ -67,6 +67,9 @@
   --color-serie-1: #338ced;
   --color-serie-2: #e76624;
   --color-serie-3: #00a888;
+  /* Efectos divergentes: más barato = serie-1, más caro = rojo, sin diferencia = gris */
+  --color-caro: #eb6263;
+  --color-neutro: #6b6e77;
 }
 
 @custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);

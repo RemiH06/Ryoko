@@ -107,6 +107,54 @@ function opcionesBarras(datos) {
   }
 }
 
+// Efectos en % contra el promedio: azul si es claramente más barato, rojo si es claramente
+// más caro, gris si el intervalo cruza el cero. El signo va siempre en el texto, no solo en el color.
+function opcionesDivergente(datos) {
+  const b = base()
+  const pct = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toLocaleString("es-MX", {maximumFractionDigits: 1}) + " %"
+  const color = (v, ic) =>
+    v + ic < 0 ? css("--color-serie-1") : v - ic > 0 ? css("--color-caro") : css("--color-neutro")
+  return {
+    ...b,
+    legend: {show: false},
+    tooltip: {
+      ...b.tooltip,
+      trigger: "item",
+      formatter: p => {
+        const i = p.dataIndex
+        if (datos.valores[i] == null) return `${p.name}<br>pocos datos (${datos.n[i]})`
+        const v = datos.valores[i], ic = datos.ic[i]
+        const lectura = v + ic < 0 ? "más barato" : v - ic > 0 ? "más caro" : "sin diferencia clara"
+        return `${p.name}<br><b>${pct(v)}</b> ± ${ic.toLocaleString("es-MX", {maximumFractionDigits: 1})} · ${lectura}<br>${datos.n[i]} comparaciones`
+      },
+    },
+    xAxis: {type: "category", data: datos.categorias, ...b.axisCommon, splitLine: {show: false}},
+    yAxis: {
+      type: "value",
+      ...b.axisCommon,
+      axisLabel: {...b.axisCommon.axisLabel, formatter: pct},
+    },
+    series: [{
+      type: "bar",
+      barMaxWidth: 22,
+      data: datos.valores.map((v, i) => ({
+        value: v,
+        itemStyle: {
+          color: v == null ? "transparent" : color(v, datos.ic[i]),
+          borderRadius: v < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0],
+        },
+      })),
+      markLine: {
+        silent: true,
+        symbol: "none",
+        label: {show: false},
+        lineStyle: {color: css("--color-tinta-2"), type: "solid", width: 1},
+        data: [{yAxis: 0}],
+      },
+    }],
+  }
+}
+
 export const Grafica = {
   mounted() {
     this.grafica = echarts.init(this.el, null, {renderer: "svg"})
@@ -116,7 +164,9 @@ export const Grafica = {
     this.handleEvent("grafica", ({id, datos}) => id === this.el.id && this.dibujar(datos))
   },
   dibujar(datos) {
-    const opciones = this.el.dataset.tipo === "barras" ? opcionesBarras(datos) : opcionesTiempo(datos)
+    const tipo = this.el.dataset.tipo
+    const opciones =
+      tipo === "barras" ? opcionesBarras(datos) : tipo === "divergente" ? opcionesDivergente(datos) : opcionesTiempo(datos)
     this.grafica.setOption(opciones, true)
   },
   destroyed() {

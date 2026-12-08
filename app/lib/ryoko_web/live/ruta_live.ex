@@ -2,7 +2,7 @@ defmodule RyokoWeb.RutaLive do
   @moduledoc "Estadísticas de una ruta: qué cuesta hoy cada fecha y cómo se ha movido el precio."
   use RyokoWeb, :live_view
 
-  alias Ryoko.{Estadisticas, Rastreo, Recolector}
+  alias Ryoko.{CuandoComprar, Estadisticas, Rastreo, Recolector}
   alias RyokoWeb.Recoleccion
 
   @refresco_ms 5_000
@@ -22,8 +22,12 @@ defmodule RyokoWeb.RutaLive do
   defp cargar(socket) do
     id = socket.assigns.ruta.id
     vigentes = Estadisticas.vigentes(id)
+    efectos = CuandoComprar.efectos(id)
 
     graficas = %{
+      "g-hora" => divergente(efectos.hora),
+      "g-semana" => divergente(efectos.semana),
+      "g-mes" => divergente(efectos.mes),
       "g-salidas" => %{series: Estadisticas.por_salida(vigentes)},
       "g-evolucion" => evolucion(Estadisticas.evolucion(id)),
       "g-anticipacion" =>
@@ -44,6 +48,7 @@ defmodule RyokoWeb.RutaLive do
       resumen: Estadisticas.resumen(id),
       baratos: Estadisticas.mas_baratos(vigentes),
       aerolineas: Estadisticas.aerolineas(id) |> Enum.take(8),
+      efectos: efectos,
       graficas: graficas,
       recolector: Recoleccion.estado()
     )
@@ -55,6 +60,15 @@ defmodule RyokoWeb.RutaLive do
         %{nombre: "Mínimo del día", puntos: Enum.map(dias, &[&1.dia, &1.minimo])},
         %{nombre: "Mediana del día", puntos: Enum.map(dias, &[&1.dia, &1.mediana])}
       ]
+    }
+  end
+
+  defp divergente(efectos) do
+    %{
+      categorias: Enum.map(efectos, & &1.etiqueta),
+      valores: Enum.map(efectos, & &1.efecto),
+      ic: Enum.map(efectos, & &1.ic),
+      n: Enum.map(efectos, & &1.n)
     }
   end
 
@@ -116,26 +130,28 @@ defmodule RyokoWeb.RutaLive do
     ~H"""
     <Layouts.app flash={@flash}>
       <Recoleccion.barra recolector={@recolector} />
-
       <div class="mt-6 flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-0">
           <.link navigate={~p"/"} class="text-sm text-tinta-2 hover:text-ambar">← Rutas</.link>
           <h1 class="text-2xl font-semibold">{@ruta.nombre}</h1>
+          
           <p class="cifra text-sm text-tinta-2">
             {@ruta.origen} → {@ruta.destino} · {@ruta.estancias} noches · {@ruta.horizonte_dias} días hacia adelante
             <span :if={!@ruta.activa} class="text-alto">· en pausa</span>
           </p>
         </div>
+        
         <button
           id="boton-editar"
           phx-click="editar"
           class="inline-flex items-center gap-1.5 rounded-md border border-borde px-3 py-1.5 text-sm transition-colors hover:border-ambar hover:text-ambar"
         >
-          <.icon name="hero-pencil-square-mini" class="size-4" />
-          {if @editando, do: "Cerrar", else: "Editar ruta"}
+          <.icon name="hero-pencil-square-mini" class="size-4" /> {if @editando,
+            do: "Cerrar",
+            else: "Editar ruta"}
         </button>
       </div>
-
+      
       <.form
         :if={@editando}
         for={@form}
@@ -150,8 +166,7 @@ defmodule RyokoWeb.RutaLive do
           field={@form[:horizonte_dias]}
           type="number"
           label="Días hacia adelante (máximo 330)"
-        />
-        <.input field={@form[:activa]} type="checkbox" label="Rastrear esta ruta" />
+        /> <.input field={@form[:activa]} type="checkbox" label="Rastrear esta ruta" />
         <div class="sm:col-span-2">
           <button
             type="submit"
@@ -162,7 +177,7 @@ defmodule RyokoWeb.RutaLive do
           </button>
         </div>
       </.form>
-
+      
       <section aria-label="Resumen" class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <.dato titulo="Más barato hoy" id="dato-minimo">
           <%= if @resumen.minimo do %>
@@ -174,15 +189,18 @@ defmodule RyokoWeb.RutaLive do
             <span class="text-tinta-2">Sin datos todavía</span>
           <% end %>
         </.dato>
+        
         <.dato titulo="Mediana de todas las fechas" id="dato-mediana">
           <span class="cifra text-2xl font-semibold">{F.pesos(@resumen.mediana)}</span>
           <span class="text-xs text-tinta-2">{@resumen.viajes} viajes con precio</span>
         </.dato>
+        
         <.dato titulo="Rango típico según Google" id="dato-rango">
           <%= if @resumen.rango do %>
             <span class="cifra text-lg font-semibold">
               {F.pesos(elem(@resumen.rango, 0))} a {F.pesos(elem(@resumen.rango, 1))}
             </span>
+            
             <%= if r = @resumen.minimo && F.frente_al_rango(@resumen.minimo.precio, @resumen.rango) do %>
               <span class={["flex items-center gap-1 text-xs", elem(r, 0)]}>
                 <.icon name={elem(r, 1)} class="size-4" />{elem(r, 2)}
@@ -192,12 +210,13 @@ defmodule RyokoWeb.RutaLive do
             <span class="text-tinta-2">Sin rango</span>
           <% end %>
         </.dato>
+        
         <.dato titulo="Consultas guardadas" id="dato-consultas">
           <span class="cifra text-2xl font-semibold">{@resumen.observaciones}</span>
           <span class="text-xs text-tinta-2">última {F.hace(@resumen.ultima)}</span>
         </.dato>
       </section>
-
+       <.cuando_comprar efectos={@efectos} graficas={@graficas} />
       <div class="mt-6 grid gap-4 lg:grid-cols-2">
         <.panel
           id="g-salidas"
@@ -223,72 +242,172 @@ defmodule RyokoWeb.RutaLive do
         />
         <.panel
           id="g-dias"
-          titulo="Día de salida"
-          nota="Mediana del precio vigente según el día de la semana en que sale el vuelo."
+          titulo="Día de la semana en que sale el vuelo"
+          nota="Mediana del precio vigente según el día en que sale el vuelo (no el día en que compras)."
           tipo="barras"
           datos={@graficas["g-dias"]}
         />
         <section class="rounded-md border border-borde bg-sup p-4" aria-labelledby="t-aerolineas">
           <h2 id="t-aerolineas" class="font-medium">Aerolíneas de la última semana</h2>
+          
           <p class="text-xs text-tinta-2">
             Precio del viaje redondo en los itinerarios que mostró Google.
           </p>
+          
           <table id="tabla-aerolineas" class="mt-3 w-full text-sm">
             <thead class="text-left text-xs text-tinta-2">
               <tr>
                 <th class="pb-1 font-normal">Aerolínea</th>
+                
                 <th class="pb-1 text-right font-normal">Mediana</th>
+                
                 <th class="pb-1 text-right font-normal">Mínimo</th>
               </tr>
             </thead>
+            
             <tbody class="divide-y divide-borde">
               <tr :for={a <- @aerolineas}>
                 <td class="py-1.5 pr-2">{a.aerolinea}</td>
+                
                 <td class="cifra py-1.5 text-right">{F.pesos(a.mediana)}</td>
+                
                 <td class="cifra py-1.5 text-right text-tinta-2">{F.pesos(a.minimo)}</td>
               </tr>
             </tbody>
           </table>
+          
           <p :if={@aerolineas == []} class="mt-2 text-sm text-tinta-2">
             Sin vuelos en la última semana.
           </p>
         </section>
       </div>
-
+      
       <section class="mt-6 rounded-md border border-borde bg-sup" aria-labelledby="t-baratos">
         <h2 id="t-baratos" class="px-4 pt-4 font-medium">Los 10 viajes más baratos hoy</h2>
+        
         <div class="overflow-x-auto">
           <table id="tabla-baratos" class="mt-2 w-full min-w-[640px] text-sm">
             <thead class="text-left text-xs text-tinta-2">
               <tr>
                 <th class="px-4 pb-2 font-normal">Sale</th>
+                
                 <th class="pb-2 font-normal">Regresa</th>
+                
                 <th class="pb-2 font-normal">Noches</th>
+                
                 <th class="pb-2 text-right font-normal">Precio</th>
+                
                 <th class="pb-2 pl-4 font-normal">Vuelo más barato</th>
+                
                 <th class="px-4 pb-2 font-normal">Consultado</th>
               </tr>
             </thead>
+            
             <tbody class="divide-y divide-borde">
               <tr :for={v <- @baratos}>
                 <td class="px-4 py-2">{F.fecha(v.salida)}</td>
+                
                 <td class="py-2">{F.fecha(v.regreso)}</td>
+                
                 <td class="cifra py-2">{v.noches}</td>
+                
                 <td class="cifra py-2 text-right font-semibold text-ambar">{F.pesos(v.precio)}</td>
+                
                 <td class="py-2 pl-4">
                   {v.aerolinea}
                   <span class="text-tinta-2">· {F.escalas(v.escalas)} · {F.duracion(v.duracion_min)}</span>
                 </td>
+                
                 <td class="px-4 py-2 text-tinta-2">{F.hace(v.observada_en)}</td>
               </tr>
             </tbody>
           </table>
         </div>
+        
         <p :if={@baratos == []} class="px-4 pb-4 text-sm text-tinta-2">
           Todavía no hay consultas de esta ruta.
         </p>
       </section>
     </Layouts.app>
+    """
+  end
+
+  attr :efectos, :map, required: true
+  attr :graficas, :map, required: true
+
+  defp cuando_comprar(assigns) do
+    assigns =
+      assign(assigns,
+        hora: CuandoComprar.mejor(assigns.efectos.hora),
+        semana: CuandoComprar.mejor(assigns.efectos.semana),
+        mes: CuandoComprar.mejor(assigns.efectos.mes)
+      )
+
+    ~H"""
+    <section id="cuando-comprar" class="mt-6" aria-labelledby="t-cuando">
+      <h2 id="t-cuando" class="text-lg font-semibold">Cuándo comprar</h2>
+      
+      <p class="max-w-3xl text-sm text-tinta-2">
+        Cuánto cambia el precio del mismo viaje según el momento en que lo consultas, contra su promedio.
+        Azul es más barato, rojo más caro y gris, sin diferencia clara todavía (el margen cruza el cero).
+        Hora de Guadalajara. Van {@efectos.dias_observados} días con observaciones: la hora se ve en unos días,
+        el día de la semana en 2 o 3 semanas y el día del mes en varios meses.
+      </p>
+      
+      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <.dato titulo="Mejor hora para comprar" id="mejor-hora">
+          <.mejor efecto={@hora} />
+        </.dato>
+        
+        <.dato titulo="Mejor día de la semana" id="mejor-semana">
+          <.mejor efecto={@semana} />
+        </.dato>
+        
+        <.dato titulo="Mejor día del mes" id="mejor-mes">
+          <.mejor efecto={@mes} />
+        </.dato>
+      </div>
+      
+      <div class="mt-4 grid gap-4 lg:grid-cols-2">
+        <.panel
+          id="g-hora"
+          titulo="Hora del día en que compras"
+          nota="Contra el promedio del mismo viaje ese mismo día. Sale de la muestra que se consulta cada 2 horas."
+          tipo="divergente"
+          datos={@graficas["g-hora"]}
+          ancho
+        />
+        <.panel
+          id="g-semana"
+          titulo="Día de la semana en que compras"
+          nota="Contra el promedio de 7 días del mismo viaje, para quitar la subida natural al acercarse la salida."
+          tipo="divergente"
+          datos={@graficas["g-semana"]}
+        />
+        <.panel
+          id="g-mes"
+          titulo="Día del mes en que compras"
+          nota="Igual que el día de la semana. Necesita varios meses de datos para que cada día tenga suficientes."
+          tipo="divergente"
+          datos={@graficas["g-mes"]}
+        />
+      </div>
+    </section>
+    """
+  end
+
+  attr :efecto, :map, default: nil
+
+  defp mejor(assigns) do
+    ~H"""
+    <%= if @efecto do %>
+      <span class="cifra text-2xl font-semibold text-ambar">{@efecto.etiqueta}</span>
+      <span class="text-xs text-tinta-2">
+        {String.replace(Float.to_string(@efecto.efecto), "-", "−")} % (± {@efecto.ic}) contra el promedio · {@efecto.n} comparaciones
+      </span>
+    <% else %>
+      <span class="text-tinta-2">Sin diferencia clara todavía</span>
+    <% end %>
     """
   end
 
@@ -299,8 +418,7 @@ defmodule RyokoWeb.RutaLive do
   defp dato(assigns) do
     ~H"""
     <div id={@id} class="flex flex-col gap-1 rounded-md border border-borde bg-sup p-4">
-      <span class="text-xs text-tinta-2">{@titulo}</span>
-      {render_slot(@inner_block)}
+      <span class="text-xs text-tinta-2">{@titulo}</span> {render_slot(@inner_block)}
     </div>
     """
   end
@@ -319,7 +437,9 @@ defmodule RyokoWeb.RutaLive do
       aria-labelledby={"t-#{@id}"}
     >
       <h2 id={"t-#{@id}"} class="font-medium">{@titulo}</h2>
+      
       <p class="text-xs text-tinta-2">{@nota}</p>
+      
       <div
         id={@id}
         phx-hook="Grafica"

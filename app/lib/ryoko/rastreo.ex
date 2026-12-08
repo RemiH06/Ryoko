@@ -15,6 +15,10 @@ defmodule Ryoko.Rastreo do
 
   Con tres estancias son unas 360 consultas por ruta al día. Una consulta que
   falla se reintenta en la siguiente ronda, hasta 3 veces por día.
+
+  Aparte, una muestra horaria (ver `muestra/2`) consulta unos 11 viajes fijos
+  por ruta cada 2 horas, para medir a qué hora del día conviene comprar:
+  unas 130 consultas más por ruta al día.
   """
 
   import Ecto.Query
@@ -60,29 +64,99 @@ defmodule Ryoko.Rastreo do
   def frescura(dias) when dias <= 180, do: 3
   def frescura(_), do: 7
 
+  ## Muestra horaria
+  #
+  # Para medir a qué hora conviene comprar hay que ver el MISMO viaje a horas
+  # distintas del mismo día; el plan diario consulta cada viaje una vez y casi
+  # siempre a la misma hora. La muestra son viajes con fecha fija (salidas cada
+  # @muestra_paso días contados desde @ancla, entre 7 y 120 días adelante, con
+  # la primera estancia de la ruta) que se consultan cada @muestra_horas horas.
+  # Como las fechas se cuentan desde un ancla fija, un viaje sigue en la
+  # muestra día tras día hasta que le faltan menos de 7 días para salir.
+  @ancla ~D[2026-01-01]
+  @muestra_paso 10
+  @muestra_dias 7..120
+  @muestra_horas 2
+
+  @doc "Viajes de la muestra horaria de una ruta en la fecha `hoy`."
+  def muestra(%Ruta{} = ruta, hoy) do
+    noches = ruta |> Ruta.estancias_lista() |> hd()
+
+    for dias <- @muestra_dias,
+        dias <= ruta.horizonte_dias,
+        salida = Date.add(hoy, dias),
+        rem(Date.diff(salida, @ancla), @muestra_paso) == 0,
+        do: {salida, Date.add(salida, noches)}
+  end
+
   @doc """
-  Viajes que tocan hoy, como `{ruta, salida, regreso}`, ordenados por salida
-  más cercana y repartidos entre rutas para que todas avancen a la par.
+  Viajes que tocan ahora, como `{ruta, salida, regreso}`: primero los de la
+  muestra horaria que ya cumplieron sus 2 horas, luego el plan diario,
+  ordenado por salida más cercana y repartido entre rutas para que todas
+  avancen a la par.
   """
-  def pendientes(hoy \\ Date.utc_today(), limite \\ 100) do
+  def pendientes(hoy \\ Date.utc_today(), limite \\ 100, ahora \\ DateTime.utc_now()) do
     rutas = Repo.all(from r in Ruta, where: r.activa)
     ids = Enum.map(rutas, & &1.id)
     ultimas = ultimas_observaciones(ids, hoy)
     errores = errores_de_hoy(ids, hoy)
+    intentos = ultimos_intentos(ids, hoy)
 
-    rutas
-    |> Enum.map(fn ruta ->
-      for dias <- 1..ruta.horizonte_dias,
-          noches <- Ruta.estancias_lista(ruta),
-          salida = Date.add(hoy, dias),
-          regreso = Date.add(salida, noches),
-          clave = {ruta.id, salida, regreso},
-          toca?(Map.get(ultimas, clave), hoy, frescura(dias)),
-          Map.get(errores, clave, 0) < @max_errores_dia,
-          do: {ruta, salida, regreso}
-    end)
-    |> intercalar()
-    |> Enum.take(limite)
+    horarios =
+      rutas
+      |> Enum.map(fn ruta ->
+        for {salida, regreso} <- muestra(ruta, hoy),
+            toca_hora?(Map.get(intentos, {ruta.id, salida, regreso}), ahora),
+            do: {ruta, salida, regreso}
+      end)
+      |> intercalar()
+
+    ya = MapSet.new(horarios, fn {r, s, re} -> {r.id, s, re} end)
+
+    diarios =
+      rutas
+      |> Enum.map(fn ruta ->
+        for dias <- 1..ruta.horizonte_dias,
+            noches <- Ruta.estancias_lista(ruta),
+            salida = Date.add(hoy, dias),
+            regreso = Date.add(salida, noches),
+            clave = {ruta.id, salida, regreso},
+            not MapSet.member?(ya, clave),
+            toca?(Map.get(ultimas, clave), hoy, frescura(dias)),
+            Map.get(errores, clave, 0) < @max_errores_dia,
+            do: {ruta, salida, regreso}
+      end)
+      |> intercalar()
+
+    Enum.take(horarios ++ diarios, limite)
+  end
+
+  # Cuenta cualquier intento, también los fallidos: un viaje que falla espera
+  # sus 2 horas igual que uno que salió bien, en vez de reintentarse cada ronda.
+  # Se deja un margen de 5 min para que el ciclo no se recorra hora tras hora.
+  defp toca_hora?(nil, _ahora), do: true
+
+  defp toca_hora?(ultimo, ahora),
+    do: DateTime.diff(ahora, ultimo, :minute) >= @muestra_horas * 60 - 5
+
+  defp ultimos_intentos(ids, hoy) do
+    from(c in Consulta,
+      where: c.ruta_id in ^ids and c.salida > ^hoy,
+      group_by: [c.ruta_id, c.salida, c.regreso],
+      select: {c.ruta_id, c.salida, c.regreso, max(c.observada_en)}
+    )
+    |> Repo.all()
+    |> Map.new(fn {r, s, re, obs} -> {{r, s, re}, a_fecha_hora(obs)} end)
+  end
+
+  defp a_fecha_hora(%DateTime{} = dt), do: dt
+  defp a_fecha_hora(%NaiveDateTime{} = dt), do: DateTime.from_naive!(dt, "Etc/UTC")
+
+  defp a_fecha_hora(texto) when is_binary(texto) do
+    case DateTime.from_iso8601(texto) do
+      {:ok, dt, _} -> dt
+      _ -> texto |> NaiveDateTime.from_iso8601!() |> DateTime.from_naive!("Etc/UTC")
+    end
   end
 
   defp toca?(nil, _hoy, _frescura), do: true

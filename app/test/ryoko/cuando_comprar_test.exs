@@ -1,0 +1,123 @@
+defmodule Ryoko.CuandoComprarTest do
+  use Ryoko.DataCase, async: true
+
+  alias Ryoko.{CuandoComprar, Rastreo}
+  alias Ryoko.Rastreo.Consulta
+
+  defp ruta(attrs \\ %{}) do
+    {:ok, r} =
+      Rastreo.crear_ruta(
+        Map.merge(%{nombre: "P", origen: "GDL", destino: "MEX", estancias: "3,7"}, attrs)
+      )
+
+    r
+  end
+
+  # Inserta observaciones buenas: [{salida, hora_utc, precio}]
+  defp observar(ruta, filas) do
+    Repo.insert_all(
+      Consulta,
+      Enum.map(filas, fn {salida, obs, precio} ->
+        %{
+          ruta_id: ruta.id,
+          salida: salida,
+          regreso: Date.add(salida, 3),
+          observada_en: obs,
+          estado: "ok",
+          num_vuelos: 1,
+          precio_min: precio
+        }
+      end)
+    )
+  end
+
+  describe "muestra horaria" do
+    test "son fechas fijas que siguen en la muestra al pasar los días" do
+      r = ruta()
+      hoy = ~D[2027-01-01]
+      m1 = Rastreo.muestra(r, hoy)
+      m2 = Rastreo.muestra(r, Date.add(hoy, 1))
+
+      assert length(m1) in 11..12
+      assert Enum.all?(m1, fn {s, re} -> Date.diff(re, s) == 3 end)
+      # Lo que no salió de la ventana sigue igual de un día al otro
+      assert length(m1 -- m2) <= 1
+    end
+
+    test "los viajes de la muestra van primero y vuelven a tocar a las 2 horas" do
+      r = ruta()
+      hoy = Date.utc_today()
+      ahora = DateTime.utc_now()
+      [{s, re} | _] = Rastreo.muestra(r, hoy)
+
+      [{_, ps, pre} | _] = Rastreo.pendientes(hoy, 5, ahora)
+      assert {ps, pre} == {s, re}
+
+      Rastreo.registrar(r, s, re, {:ok, %{vuelos: [%{precio: 1}], perspectiva: nil}}, ahora)
+      pend = Rastreo.pendientes(hoy, 1000, DateTime.add(ahora, 60, :minute))
+      refute Enum.any?(pend, fn {_, ps, pre} -> {ps, pre} == {s, re} end)
+
+      pend = Rastreo.pendientes(hoy, 1000, DateTime.add(ahora, 2, :hour))
+      assert Enum.any?(pend, fn {_, ps, pre} -> {ps, pre} == {s, re} end)
+    end
+  end
+
+  describe "efectos" do
+    test "recupera un efecto de hora conocido dentro del mismo viaje" do
+      r = ruta()
+      # 30 viajes, 3 días cada uno, vistos a las 08:00 y a las 20:00 de Guadalajara
+      # (14:00 y 02:00 UTC del día siguiente). A las 08:00 cuestan 10 % menos.
+      filas =
+        for v <- 1..30, d <- 0..2 do
+          salida = Date.add(~D[2027-03-01], v)
+          base = 10_000 + v * 100
+          dia = Date.add(~D[2027-01-01], d)
+
+          [
+            {salida, DateTime.new!(dia, ~T[14:00:00]), round(base * 0.9)},
+            {salida, DateTime.new!(Date.add(dia, 1), ~T[02:00:00]), base}
+          ]
+        end
+
+      observar(r, List.flatten(filas))
+      %{hora: hora} = CuandoComprar.efectos(r.id)
+
+      ocho = Enum.find(hora, &(&1.clave == 8))
+      veinte = Enum.find(hora, &(&1.clave == 20))
+      assert_in_delta ocho.efecto, -5.1, 0.3
+      assert_in_delta veinte.efecto, 5.4, 0.3
+      assert CuandoComprar.mejor(hora).clave == 8
+      assert Enum.find(hora, &(&1.clave == 3)).efecto == nil
+    end
+
+    test "quita la tendencia y encuentra el martes más barato" do
+      r = ruta()
+      # 25 viajes vistos a diario 5 semanas; el precio sube 1 % diario y los martes baja 8 %
+      filas =
+        for v <- 1..25, d <- 0..34 do
+          dia = Date.add(~D[2027-01-04], d)
+          tendencia = :math.pow(1.01, d)
+          martes = if Date.day_of_week(dia) == 2, do: 0.92, else: 1.0
+
+          {Date.add(~D[2027-06-01], v), DateTime.new!(dia, ~T[18:00:00]),
+           round(10_000 * tendencia * martes)}
+        end
+
+      observar(r, filas)
+      %{semana: semana} = CuandoComprar.efectos(r.id)
+
+      mejor = CuandoComprar.mejor(semana)
+      assert mejor.etiqueta == "mar"
+      assert mejor.efecto < -5
+      # La tendencia de subida no se cuela como "el domingo es caro"
+      assert abs(Enum.find(semana, &(&1.etiqueta == "dom")).efecto) < 3
+    end
+
+    test "sin datos no hay mejor momento" do
+      r = ruta()
+      efectos = CuandoComprar.efectos(r.id)
+      assert efectos.dias_observados == 0
+      assert CuandoComprar.mejor(efectos.hora) == nil
+    end
+  end
+end
