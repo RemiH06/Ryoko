@@ -14,7 +14,11 @@ defmodule Ryoko.Google.Flights do
 
   @agente "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
-  @type resultado :: %{vuelos: [map()], perspectiva: map() | nil}
+  @type resultado :: %{
+          vuelos: [map()],
+          perspectiva: map() | nil,
+          historial: [{Date.t(), integer()}]
+        }
 
   @doc """
   Busca un viaje. Regresa `{:ok, resultado}`, `{:error, {:bloqueo, motivo}}`
@@ -53,6 +57,8 @@ defmodule Ryoko.Google.Flights do
       `[9]` minutos totales, `[13]` escalas, `[22][7]` gramos de CO2
     * `[5]` perspectiva de precio de Google: `[nivel, [_, actual],
       [_, típico], _, [_, rango_min], [_, rango_max], ...]`
+    * `[5][10][0]` historial de Google: `[[ms, precio], ...]`, un punto
+      diario de unos 60 días; el último es el precio más barato de hoy
   """
   @spec parsear(String.t()) :: {:ok, resultado()} | {:error, term()}
   def parsear(html) do
@@ -63,9 +69,30 @@ defmodule Ryoko.Google.Flights do
           for v <- List.wrap(lista), is_list(v), do: vuelo(v, destacado)
         end)
 
-      {:ok, %{vuelos: vuelos, perspectiva: perspectiva(at(datos, [5]))}}
+      {:ok,
+       %{
+         vuelos: vuelos,
+         perspectiva: perspectiva(at(datos, [5])),
+         historial: historial(at(datos, [5, 10, 0]))
+       }}
     end
   end
+
+  # [[ms, precio], ...] con ms en la medianoche de Guadalajara (06:00 UTC):
+  # se pasa a la fecha local para no correr un día.
+  defp historial(puntos) when is_list(puntos) do
+    for [ms, precio] <- puntos, is_integer(ms), is_integer(precio) do
+      fecha =
+        ms
+        |> DateTime.from_unix!(:millisecond)
+        |> DateTime.add(-6 * 3600)
+        |> DateTime.to_date()
+
+      {fecha, precio}
+    end
+  end
+
+  defp historial(_), do: []
 
   defp extraer_ds1(html) do
     with [_, resto] <- :binary.split(html, "AF_initDataCallback({key: 'ds:1'"),

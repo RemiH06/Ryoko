@@ -39,6 +39,16 @@ defmodule Ryoko.GoogleTest do
     assert is_map(p)
   end
 
+  test "parsear lee el historial diario de Google en fechas de Guadalajara" do
+    {:ok, %{historial: h, vuelos: vuelos}} =
+      Flights.parsear(File.read!("test/fixtures/gdl_mex.html"))
+
+    assert length(h) == 61
+    assert hd(h) == {~D[2026-10-08], 1868}
+    # El último punto es hoy y coincide con el vuelo más barato de la búsqueda
+    assert List.last(h) == {~D[2026-12-07], vuelos |> Enum.map(& &1.precio) |> Enum.min()}
+  end
+
   test "parsear distingue captcha de página sin datos" do
     assert Flights.parsear("<html>Our systems have detected unusual traffic</html>") ==
              {:error, {:bloqueo, :captcha}}

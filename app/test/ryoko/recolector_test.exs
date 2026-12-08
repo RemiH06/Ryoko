@@ -20,10 +20,10 @@ defmodule Ryoko.RecolectorTest do
     :ok
   end
 
-  defp arrancar(buscar) do
+  defp arrancar(buscar, arranque_ms \\ 0) do
     start_supervised!(
       {Recolector,
-       arranque_ms: 0,
+       arranque_ms: arranque_ms,
        espera_ms: 0..0,
        concurrencia: 2,
        intervalo_ms: :timer.hours(1),
@@ -61,7 +61,9 @@ defmodule Ryoko.RecolectorTest do
   end
 
   test "pausar y reanudar" do
-    arrancar(fn _, _, _, _ -> {:error, :sin_datos} end)
+    # Sin lote: sus tareas viven en Ryoko.Tareas y seguirían escribiendo en la
+    # base compartida de la siguiente prueba
+    arrancar(fn _, _, _, _ -> {:error, :sin_datos} end, :timer.hours(1))
     :ok = Recolector.pausar()
     assert Recolector.estado().pausado
     :ok = Recolector.reanudar()

@@ -113,6 +113,35 @@ defmodule Ryoko.CuandoComprarTest do
       assert abs(Enum.find(semana, &(&1.etiqueta == "dom")).efecto) < 3
     end
 
+    test "el historial de Google se guarda sin repetir días y alimenta el día de la semana" do
+      r = ruta()
+      ahora = ~U[2027-02-10 18:00:00Z]
+
+      # 25 viajes con 35 días de historial: los martes 8 % más baratos, y hoy no cuenta
+      for v <- 1..25 do
+        salida = Date.add(~D[2027-06-01], v)
+
+        historial =
+          for d <- 0..35 do
+            dia = Date.add(~D[2027-01-06], d)
+            martes = if Date.day_of_week(dia) == 2, do: 0.92, else: 1.0
+            {dia, round(10_000 * martes)}
+          end
+
+        resultado = {:ok, %{vuelos: [%{precio: 10_000}], perspectiva: nil, historial: historial}}
+        Rastreo.registrar(r, salida, Date.add(salida, 3), resultado, ahora)
+        # La segunda búsqueda del mismo viaje no duplica nada
+        Rastreo.registrar(r, salida, Date.add(salida, 3), resultado, ahora)
+      end
+
+      assert Repo.aggregate(Ryoko.Rastreo.PuntoGoogle, :count) == 25 * 35
+
+      efectos = CuandoComprar.efectos(r.id)
+      assert efectos.dias_observados == 1
+      assert efectos.dias_con_historial == 36
+      assert CuandoComprar.mejor(efectos.semana).etiqueta == "mar"
+    end
+
     test "sin datos no hay mejor momento" do
       r = ruta()
       efectos = CuandoComprar.efectos(r.id)

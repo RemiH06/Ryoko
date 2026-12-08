@@ -14,6 +14,8 @@ defmodule Ryoko.CuandoComprar do
       promedio de 7 días centrado en ese día (3 antes, 3 después). El promedio
       móvil se lleva la tendencia de "subir al acercarse la salida", y lo que
       queda es el patrón del calendario. Solo días con la ventana completa.
+      Aquí entra también el historial diario que Google trae en cada búsqueda
+      (`historial_google`), así que hay ~60 días de datos desde el arranque.
 
   Cada efecto trae su intervalo de 95 % (1.96 errores estándar) y su `n`.
   Es "claro" si el intervalo no cruza el cero. Las horas y fechas son de
@@ -33,14 +35,33 @@ defmodule Ryoko.CuandoComprar do
   """
   def efectos(ruta_id) do
     obs = observaciones(ruta_id)
-    diarias = diarias(obs)
+    diarias = obs |> diarias() |> con_historial(historial_google(ruta_id))
 
     %{
       hora: hora(obs),
       semana: calendario(diarias, &Date.day_of_week/1, 1..7, &Enum.at(@dias, &1 - 1)),
       mes: calendario(diarias, & &1.day, 1..31, &Integer.to_string/1),
-      dias_observados: obs |> Enum.map(& &1.fecha) |> Enum.uniq() |> length()
+      dias_observados: obs |> Enum.map(& &1.fecha) |> Enum.uniq() |> length(),
+      dias_con_historial:
+        diarias |> Enum.flat_map(fn {_, f} -> Map.keys(f) end) |> Enum.uniq() |> length()
     }
+  end
+
+  # El historial de Google rellena los días que Ryoko no vio; donde hay
+  # observación propia, gana la propia.
+  defp con_historial(diarias, historial) do
+    Map.merge(historial, diarias, fn _viaje, google, propias -> Map.merge(google, propias) end)
+  end
+
+  defp historial_google(ruta_id) do
+    Repo.query!(
+      "SELECT salida, regreso, fecha, precio FROM historial_google WHERE ruta_id = ?1 AND precio > 0",
+      [ruta_id]
+    ).rows
+    |> Enum.group_by(fn [s, r, _, _] -> {s, r} end)
+    |> Map.new(fn {viaje, filas} ->
+      {viaje, Map.new(filas, fn [_, _, f, p] -> {Date.from_iso8601!(f), :math.log(p)} end)}
+    end)
   end
 
   @doc "La mejor opción de una lista de efectos, solo si es clara (su intervalo no toca el cero)."

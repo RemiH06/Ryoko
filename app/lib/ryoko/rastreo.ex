@@ -19,12 +19,15 @@ defmodule Ryoko.Rastreo do
   Aparte, una muestra horaria (ver `muestra/2`) consulta unos 11 viajes fijos
   por ruta cada 2 horas, para medir a qué hora del día conviene comprar:
   unas 130 consultas más por ruta al día.
+
+  Cada búsqueda trae además el historial de Google del mismo viaje (un precio
+  por día, ~60 días): se guarda en `historial_google` sin repetir días.
   """
 
   import Ecto.Query
 
   alias Ryoko.Repo
-  alias Ryoko.Rastreo.{Consulta, Ruta, Vuelo}
+  alias Ryoko.Rastreo.{Consulta, PuntoGoogle, Ruta, Vuelo}
 
   @max_vuelos 30
   @max_errores_dia 3
@@ -185,6 +188,7 @@ defmodule Ryoko.Rastreo do
   end
 
   # max() en SQLite regresa texto: se normaliza a fecha
+  defp a_fecha(%Date{} = d), do: d
   defp a_fecha(%DateTime{} = dt), do: DateTime.to_date(dt)
   defp a_fecha(%NaiveDateTime{} = dt), do: NaiveDateTime.to_date(dt)
 
@@ -219,7 +223,7 @@ defmodule Ryoko.Rastreo do
     }
 
     case resultado do
-      {:ok, %{vuelos: vuelos, perspectiva: p}} ->
+      {:ok, %{vuelos: vuelos, perspectiva: p} = r} ->
         con_precio = vuelos |> Enum.filter(&is_integer(&1.precio)) |> Enum.take(@max_vuelos)
         p = p || %{}
 
@@ -238,11 +242,37 @@ defmodule Ryoko.Rastreo do
           consulta = Repo.insert!(consulta)
           filas = Enum.map(con_precio, &Map.put(&1, :consulta_id, consulta.id))
           if filas != [], do: Repo.insert_all(Vuelo, filas)
+          guardar_historial(ruta, salida, regreso, Map.get(r, :historial, []), ahora)
           {:ok, consulta}
         end)
 
       {:error, motivo} ->
         Repo.insert(%{base | estado: "error", error: motivo |> inspect() |> String.slice(0, 200)})
     end
+  end
+
+  # Solo días completos (el de hoy todavía puede cambiar) y más nuevos que lo
+  # ya guardado: cada búsqueda repite casi la misma ventana de 60 días, así
+  # que después de la primera suele entrar un punto o ninguno.
+  defp guardar_historial(_ruta, _salida, _regreso, [], _ahora), do: :ok
+
+  defp guardar_historial(ruta, salida, regreso, puntos, ahora) do
+    hoy = ahora |> DateTime.add(-6 * 3600) |> DateTime.to_date()
+
+    ultima =
+      from(p in PuntoGoogle,
+        where: p.ruta_id == ^ruta.id and p.salida == ^salida and p.regreso == ^regreso,
+        select: max(p.fecha)
+      )
+      |> Repo.one()
+
+    filas =
+      for {fecha, precio} <- puntos,
+          Date.before?(fecha, hoy),
+          is_nil(ultima) or Date.after?(fecha, a_fecha(ultima)),
+          do: %{ruta_id: ruta.id, salida: salida, regreso: regreso, fecha: fecha, precio: precio}
+
+    if filas != [], do: Repo.insert_all(PuntoGoogle, filas, on_conflict: :nothing)
+    :ok
   end
 end
