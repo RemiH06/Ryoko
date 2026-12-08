@@ -29,3 +29,4 @@ plan.md
 app/AGENTS.md
 .playwright-mcp/
 /app/.cmd.sh
+/.dev/
