@@ -47,9 +47,9 @@ defmodule RyokoWeb.Recoleccion do
                 Al día: espera la siguiente ronda
             <% end %>
           </span>
-           <span class="cifra text-tinta-2">· {@recolector.hechas_hoy} consultas hoy</span>
+          <span class="cifra text-tinta-2">· {@recolector.hechas_hoy} consultas hoy</span>
         </div>
-        
+
         <button
           id="boton-recolector"
           phx-click={
