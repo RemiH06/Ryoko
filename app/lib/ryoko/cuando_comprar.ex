@@ -17,6 +17,12 @@ defmodule Ryoko.CuandoComprar do
       Aquí entra también el historial diario que Google trae en cada búsqueda
       (`historial_google`), así que hay ~60 días de datos desde el arranque.
 
+    * **Anticipación:** cuánto cuesta un viaje a N semanas de su salida
+      contra su propio promedio. Comparar medianas por semana mezcla viajes
+      de temporadas distintas (lo lejano es otra temporada); aquí se ajusta
+      `log precio = viaje + semana` por mínimos cuadrados alternados, así
+      que el nivel de cada viaje se descuenta y queda solo la curva.
+
   Cada efecto trae su intervalo de 95 % (1.96 errores estándar) y su `n`.
   Es "claro" si el intervalo no cruza el cero. Las horas y fechas son de
   Guadalajara (UTC-6). Es descriptivo: muestra patrones de lo observado, no
@@ -41,6 +47,7 @@ defmodule Ryoko.CuandoComprar do
       hora: hora(obs),
       semana: calendario(diarias, &Date.day_of_week/1, 1..7, &Enum.at(@dias, &1 - 1)),
       mes: calendario(diarias, & &1.day, 1..31, &Integer.to_string/1),
+      anticipacion: anticipacion(diarias),
       dias_observados: obs |> Enum.map(& &1.fecha) |> Enum.uniq() |> length(),
       dias_con_historial:
         diarias |> Enum.flat_map(fn {_, f} -> Map.keys(f) end) |> Enum.uniq() |> length()
@@ -127,6 +134,60 @@ defmodule Ryoko.CuandoComprar do
           do: {clave.(fecha), log - promedio(ventana)}
     end)
     |> resumir(claves, etiqueta)
+  end
+
+  # Efectos fijos de viaje y de semana por mínimos cuadrados alternados: se
+  # estima el nivel de cada viaje dada la curva, la curva dado el nivel, y se
+  # repite hasta que se asienta. La curva se centra en su promedio.
+  defp anticipacion(diarias) do
+    filas =
+      for {{salida, _} = viaje, por_fecha} <- diarias,
+          s = Date.from_iso8601!(salida),
+          {fecha, log} <- por_fecha,
+          semana = div(Date.diff(s, fecha), 7),
+          semana >= 0,
+          do: {viaje, semana, log}
+
+    # Agrupadas una sola vez: cada vuelta solo recorre listas
+    por_viaje = Enum.group_by(filas, &elem(&1, 0), fn {_, w, y} -> {w, y} end)
+    por_semana = Enum.group_by(filas, &elem(&1, 1), fn {v, _, y} -> {v, y} end)
+    nivel_dado = fn curva -> medias(por_viaje, curva) end
+
+    curva = ajustar(por_semana, nivel_dado, %{}, 0)
+    nivel = nivel_dado.(curva)
+
+    # Desviación de cada viaje en cada semana (promediada dentro del viaje,
+    # porque sus días seguidos no son independientes): n cuenta viajes
+    pares =
+      filas
+      |> Enum.group_by(fn {v, w, _} -> {v, w} end, fn {v, _, y} -> y - nivel[v] end)
+      |> Enum.map(fn {{_, w}, ys} -> {w, promedio(ys)} end)
+
+    centro = if pares == [], do: 0.0, else: promedio(Enum.map(pares, &elem(&1, 1)))
+    ultima = pares |> Enum.map(&elem(&1, 0)) |> Enum.max(fn -> 0 end)
+
+    pares
+    |> Enum.map(fn {w, d} -> {w, d - centro} end)
+    |> resumir(0..ultima, &"#{&1} sem")
+  end
+
+  # Hasta que ninguna semana se mueva más de 0.0001 (0.01 %) o 100 vueltas
+  defp ajustar(por_semana, nivel_dado, curva, vuelta) do
+    nueva = medias(por_semana, nivel_dado.(curva))
+
+    cambio =
+      nueva |> Enum.map(fn {w, b} -> abs(b - Map.get(curva, w, 0.0)) end) |> Enum.max(fn -> 0 end)
+
+    if cambio < 1.0e-4 or vuelta >= 100,
+      do: nueva,
+      else: ajustar(por_semana, nivel_dado, nueva, vuelta + 1)
+  end
+
+  # Promedio de cada grupo después de restar el efecto del otro lado
+  defp medias(grupos, otro) do
+    Map.new(grupos, fn {k, pares} ->
+      {k, promedio(Enum.map(pares, fn {o, y} -> y - Map.get(otro, o, 0.0) end))}
+    end)
   end
 
   defp resumir(pares, claves, etiqueta) do

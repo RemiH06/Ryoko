@@ -6,6 +6,9 @@ defmodule RyokoWeb.RutaLive do
   alias RyokoWeb.Recoleccion
 
   @refresco_ms 5_000
+  # Los efectos de "Cuándo comprar" ajustan un modelo sobre toda la historia
+  # de la ruta y cambian despacio: se recalculan cada 10 minutos, no en cada consulta
+  @efectos_ms :timer.minutes(10)
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -22,7 +25,7 @@ defmodule RyokoWeb.RutaLive do
   defp cargar(socket) do
     id = socket.assigns.ruta.id
     vigentes = Estadisticas.vigentes(id)
-    efectos = CuandoComprar.efectos(id)
+    efectos = efectos(socket.assigns[:efectos], id)
 
     graficas = %{
       "g-hora" => divergente(efectos.hora),
@@ -30,8 +33,7 @@ defmodule RyokoWeb.RutaLive do
       "g-mes" => divergente(efectos.mes),
       "g-salidas" => %{series: Estadisticas.por_salida(vigentes)},
       "g-evolucion" => evolucion(Estadisticas.evolucion(id)),
-      "g-anticipacion" =>
-        barras(Estadisticas.anticipacion(id), &"#{&1.semana} sem", &"#{&1.n} viajes-día"),
+      "g-anticipacion" => divergente(efectos.anticipacion),
       "g-dias" => barras(Estadisticas.por_dia_semana(vigentes), & &1.dia, &"#{&1.n} viajes")
     }
 
@@ -53,6 +55,13 @@ defmodule RyokoWeb.RutaLive do
       recolector: Recoleccion.estado()
     )
   end
+
+  defp efectos(%{calculados: t} = previos, id) do
+    if System.monotonic_time(:millisecond) - t < @efectos_ms, do: previos, else: efectos(nil, id)
+  end
+
+  defp efectos(_, id),
+    do: Map.put(CuandoComprar.efectos(id), :calculados, System.monotonic_time(:millisecond))
 
   defp evolucion(dias) do
     %{
@@ -234,13 +243,6 @@ defmodule RyokoWeb.RutaLive do
           datos={@graficas["g-evolucion"]}
         />
         <.panel
-          id="g-anticipacion"
-          titulo="Con cuánta anticipación conviene comprar"
-          nota="Mediana del precio según las semanas entre la compra y la salida, un dato por viaje y día. Incluye el historial de Google."
-          tipo="barras"
-          datos={@graficas["g-anticipacion"]}
-        />
-        <.panel
           id="g-dias"
           titulo="Día de la semana en que sale el vuelo"
           nota="Mediana del precio vigente según el día en que sale el vuelo (no el día en que compras)."
@@ -340,7 +342,8 @@ defmodule RyokoWeb.RutaLive do
       assign(assigns,
         hora: CuandoComprar.mejor(assigns.efectos.hora),
         semana: CuandoComprar.mejor(assigns.efectos.semana),
-        mes: CuandoComprar.mejor(assigns.efectos.mes)
+        mes: CuandoComprar.mejor(assigns.efectos.mes),
+        anticipacion: CuandoComprar.mejor(assigns.efectos.anticipacion)
       )
 
     ~H"""
@@ -356,7 +359,11 @@ defmodule RyokoWeb.RutaLive do
         el día del mes necesita varios meses.
       </p>
       
-      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <.dato titulo="Mejor anticipación" id="mejor-anticipacion">
+          <.mejor efecto={@anticipacion} />
+        </.dato>
+        
         <.dato titulo="Mejor hora para comprar" id="mejor-hora">
           <.mejor efecto={@hora} />
         </.dato>
@@ -371,6 +378,14 @@ defmodule RyokoWeb.RutaLive do
       </div>
       
       <div class="mt-4 grid gap-4 lg:grid-cols-2">
+        <.panel
+          id="g-anticipacion"
+          titulo="Con cuánta anticipación compras"
+          nota="Semanas entre la compra y la salida, contra el promedio del mismo viaje: se descuenta cuánto cuesta cada viaje para que no se mezclen temporadas. Incluye el historial de Google."
+          tipo="divergente"
+          datos={@graficas["g-anticipacion"]}
+          ancho
+        />
         <.panel
           id="g-hora"
           titulo="Hora del día en que compras"

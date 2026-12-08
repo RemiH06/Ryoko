@@ -140,11 +140,41 @@ defmodule Ryoko.CuandoComprarTest do
       assert efectos.dias_observados == 1
       assert efectos.dias_con_historial == 36
       assert CuandoComprar.mejor(efectos.semana).etiqueta == "mar"
+    end
 
-      # Anticipación: un dato por viaje y día (35 de Google + 1 propio, aunque hubo 2 consultas)
-      semanas = Ryoko.Estadisticas.anticipacion(r.id)
-      assert semanas |> Enum.map(& &1.n) |> Enum.sum() == 25 * 36
-      assert Enum.all?(semanas, &(&1.semana in 15..25))
+    test "la anticipación sale dentro del viaje y no confunde la temporada" do
+      r = ruta()
+      # 40 viajes, 60 días de historial cada uno. Los que salen más lejos son
+      # mucho más baratos (temporada), y todos suben 49 % (e^0.4) en su última
+      # semana y 22 % (e^0.2) en la penúltima.
+      filas =
+        for v <- 1..40, d <- 1..60 do
+          salida = Date.add(~D[2027-03-01], 3 * v)
+          semana = div(d, 7)
+          curva = %{0 => 0.4, 1 => 0.2}
+          log = :math.log(20_000) - 0.01 * v + Map.get(curva, semana, 0.0)
+
+          %{
+            ruta_id: r.id,
+            salida: salida,
+            regreso: Date.add(salida, 3),
+            fecha: Date.add(salida, -d),
+            precio: round(:math.exp(log))
+          }
+        end
+
+      Repo.insert_all(Ryoko.Rastreo.PuntoGoogle, filas)
+      %{anticipacion: a} = CuandoComprar.efectos(r.id)
+
+      razon = fn w1, w2 ->
+        e = &Enum.find(a, fn x -> x.clave == &1 end).efecto
+        (1 + e.(w1) / 100) / (1 + e.(w2) / 100)
+      end
+
+      assert_in_delta razon.(0, 5), :math.exp(0.4), 0.02
+      assert_in_delta razon.(1, 5), :math.exp(0.2), 0.02
+      assert_in_delta razon.(3, 7), 1.0, 0.02
+      assert CuandoComprar.mejor(a).clave >= 2
     end
 
     test "sin datos no hay mejor momento" do
