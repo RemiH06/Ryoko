@@ -33,6 +33,7 @@ defmodule Ryoko.CuandoComprar do
 
   @utc_offset -6 * 3600
   @minimo_n 20
+  @minimo_pct 1
   @dias ~w(lun mar mié jue vie sáb dom)
 
   @doc """
@@ -71,10 +72,14 @@ defmodule Ryoko.CuandoComprar do
     end)
   end
 
-  @doc "La mejor opción de una lista de efectos, solo si es clara (su intervalo no toca el cero)."
+  @doc """
+  La mejor opción de una lista de efectos, solo si es clara (su intervalo no
+  toca el cero) y pesa: al menos #{@minimo_pct} % más barata que el promedio.
+  Con muchos datos, diferencias de 0.3 % salen "claras" y no valen la pena.
+  """
   def mejor(efectos) do
     efectos
-    |> Enum.filter(&(&1.efecto && &1.efecto + &1.ic < 0))
+    |> Enum.filter(&((&1.efecto && &1.efecto + &1.ic < 0) and &1.efecto <= -@minimo_pct))
     |> Enum.min_by(& &1.efecto, fn -> nil end)
   end
 
@@ -204,7 +209,8 @@ defmodule Ryoko.CuandoComprar do
         media = promedio(devs)
         sd = :math.sqrt(Enum.sum(Enum.map(devs, &((&1 - media) ** 2))) / (n - 1))
         # De log a porcentaje: exp(d) - 1
-        %{base | efecto: pct(media), ic: pct(media + 1.96 * sd / :math.sqrt(n)) - pct(media)}
+        ic = Float.round(pct(media + 1.96 * sd / :math.sqrt(n)) - pct(media), 2)
+        %{base | efecto: pct(media), ic: ic}
       end
     end
   end
