@@ -31,6 +31,21 @@ defmodule Ryoko.RecolectorTest do
     )
   end
 
+  # El lote corre en Ryoko.Tareas, fuera del recolector: si sigue vivo cuando la
+  # prueba termina, escribe sin dueño del sandbox (DBConnection.OwnershipError).
+  # Pausar evita rondas nuevas; luego se espera a que acabe la que esté en curso.
+  defp terminar do
+    :ok = Recolector.pausar()
+    esperar_lote()
+  end
+
+  defp esperar_lote do
+    if Recolector.estado().trabajando do
+      assert_receive {:rastreo, :estado}, 2_000
+      esperar_lote()
+    end
+  end
+
   test "consulta todo lo pendiente y lo guarda" do
     yo = self()
 
@@ -47,6 +62,7 @@ defmodule Ryoko.RecolectorTest do
     for _ <- 1..4, do: assert_receive({:rastreo, {:consulta, _}}, 2_000)
     assert Repo.aggregate(Consulta, :count) == 4
     assert Rastreo.pendientes(Date.utc_today(), 100) == []
+    terminar()
   end
 
   test "un bloqueo pausa el recolector y no se registra como error del viaje" do
@@ -58,15 +74,16 @@ defmodule Ryoko.RecolectorTest do
     assert estado.pausado_hasta
     refute estado.trabajando
     assert Repo.aggregate(Consulta, :count) == 0
+    terminar()
   end
 
   test "pausar y reanudar" do
-    # Sin lote: sus tareas viven en Ryoko.Tareas y seguirían escribiendo en la
-    # base compartida de la siguiente prueba
     arrancar(fn _, _, _, _ -> {:error, :sin_datos} end, :timer.hours(1))
     :ok = Recolector.pausar()
     assert Recolector.estado().pausado
+    # Reanudar lanza una ronda en seguida: terminar() espera su lote
     :ok = Recolector.reanudar()
     refute Recolector.estado().pausado
+    terminar()
   end
 end
