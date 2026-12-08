@@ -155,6 +155,10 @@ defmodule Ryoko.CuandoComprar do
           semana >= 0,
           do: {viaje, semana, log}
 
+    ultima = filas |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end)
+    tramo = tramo_continuo(filas)
+    filas = Enum.filter(filas, fn {_, w, _} -> w in tramo end)
+
     # Agrupadas una sola vez: cada vuelta solo recorre listas
     por_viaje = Enum.group_by(filas, &elem(&1, 0), fn {_, w, y} -> {w, y} end)
     por_semana = Enum.group_by(filas, &elem(&1, 1), fn {v, _, y} -> {v, y} end)
@@ -171,11 +175,39 @@ defmodule Ryoko.CuandoComprar do
       |> Enum.map(fn {{_, w}, ys} -> {w, promedio(ys)} end)
 
     centro = if pares == [], do: 0.0, else: promedio(Enum.map(pares, &elem(&1, 1)))
-    ultima = pares |> Enum.map(&elem(&1, 0)) |> Enum.max(fn -> 0 end)
 
     pares
     |> Enum.map(fn {w, d} -> {w, d - centro} end)
     |> resumir(0..ultima, &"#{&1} sem")
+  end
+
+  # Un viaje se ve ~9 semanas seguidas, así que dos bloques de semanas sin
+  # viajes en medio no comparten ningún viaje: su diferencia de nivel no se
+  # puede estimar. Se ajusta solo el tramo continuo más largo de semanas con
+  # al menos @minimo_n viajes; el resto queda en "pocos datos".
+  defp tramo_continuo(filas) do
+    con_datos =
+      filas
+      |> Enum.uniq_by(fn {v, w, _} -> {v, w} end)
+      |> Enum.frequencies_by(&elem(&1, 1))
+      |> Enum.filter(fn {_, n} -> n >= @minimo_n end)
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.sort()
+
+    con_datos
+    |> Enum.chunk_while(
+      [],
+      fn
+        w, [prev | _] = run when w == prev + 1 -> {:cont, [w | run]}
+        w, [] -> {:cont, [w]}
+        w, run -> {:cont, run, [w]}
+      end,
+      fn
+        [] -> {:cont, []}
+        run -> {:cont, run, []}
+      end
+    )
+    |> Enum.max_by(&length/1, fn -> [] end)
   end
 
   # Hasta que ninguna semana se mueva más de 0.0001 (0.01 %) o 100 vueltas

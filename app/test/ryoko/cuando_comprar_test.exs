@@ -177,6 +177,31 @@ defmodule Ryoko.CuandoComprarTest do
       assert CuandoComprar.mejor(a).clave >= 2
     end
 
+    test "dos bloques de semanas sin viajes en común no se comparan" do
+      r = ruta()
+
+      punto = fn v, d, precio ->
+        salida = Date.add(~D[2027-09-01], v)
+
+        %{
+          ruta_id: r.id,
+          salida: salida,
+          regreso: Date.add(salida, 3),
+          fecha: Date.add(salida, -d),
+          precio: precio
+        }
+      end
+
+      # Bloque cercano (semanas 0 a 8) y uno lejano más largo (20 a 32)
+      cerca = for v <- 1..25, d <- 1..60, do: punto.(v, d, 10_000)
+      lejos = for v <- 101..125, d <- 140..230, do: punto.(v, d, 30_000)
+      Repo.insert_all(Ryoko.Rastreo.PuntoGoogle, cerca ++ lejos)
+
+      %{anticipacion: a} = CuandoComprar.efectos(r.id)
+      con_efecto = a |> Enum.filter(& &1.efecto) |> Enum.map(& &1.clave)
+      assert con_efecto == Enum.to_list(20..32)
+    end
+
     test "sin datos no hay mejor momento" do
       r = ruta()
       efectos = CuandoComprar.efectos(r.id)
