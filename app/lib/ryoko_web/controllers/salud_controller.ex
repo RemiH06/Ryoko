@@ -33,7 +33,7 @@ defmodule RyokoWeb.SaludController do
       %{pausado_hasta: %DateTime{} = hasta, ultimo_error: error} ->
         {503, "recolector pausado por Google hasta #{hasta}: #{motivo(error)}"}
 
-      %{hechas_hoy: hechas} ->
+      %{} ->
         ultima =
           Ryoko.Repo.one(
             from c in Ryoko.Rastreo.Consulta, select: type(max(c.observada_en), :utc_datetime)
@@ -41,7 +41,7 @@ defmodule RyokoWeb.SaludController do
 
         if atorado?(ultima, ahora) and Ryoko.Rastreo.pendientes(Date.utc_today(), 1) != [],
           do: {503, "recolector sin consultas desde #{ultima}, con viajes pendientes"},
-          else: {200, "recolector bien: #{hechas} consultas hoy"}
+          else: {200, "recolector bien: #{Ryoko.Rastreo.consultas_de_hoy()} consultas hoy"}
     end
   end
 
