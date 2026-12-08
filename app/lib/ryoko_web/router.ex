@@ -23,6 +23,7 @@ defmodule RyokoWeb.Router do
 
   scope "/", RyokoWeb do
     get "/salud", SaludController, :show
+    get "/salud/recolector", SaludController, :recolector
   end
 
   # Other scopes may use custom stacks.
