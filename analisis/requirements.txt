@@ -1,0 +1,15 @@
+# Análisis de Ryoko: precios.ipynb (v2, lee el SQLite) y los módulos datos, modelo y graficas.
+# pip install -r analisis/requirements.txt
+pandas==2.3.3
+numpy==2.5.4
+scikit-learn==1.7.2
+plotly==7.2.0
+kaleido==1.4.0  # figuras estáticas en analisis/figuras/ (GitHub no ejecuta Plotly)
+ipykernel==7.4.0
+
+# importar_excel.py lee los Excel de la v1
+openpyxl==3.1.5
+
+# Notebooks de la v1 (predict.ipynb, analysis.ipynb) y ga.py, que se quedan como registro
+matplotlib==3.11.1
+seaborn==0.13.2

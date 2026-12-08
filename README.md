@@ -92,4 +92,5 @@ Restore: `gunzip -c ryoko-*.db.gz > data/ryoko.db` with the service stopped, own
 - Background price collection for any number of routes, with several airports per side (`MEX,NLU`) or a whole city (`/m/07dfk` is Tokyo).
 - Dashboard with statistics per destination and a form to add routes.
 - History imported from the v1 Excel datasets (Guadalajara to Tokyo and to Mexico City, 2025).
-- `analisis/predict.ipynb`: models that predict flight prices from the v1 Tokyo dataset.
+- `analisis/precios.ipynb`: reads the SQLite database (`data/ryoko.db` or `RYOKO_DB`) and trains price models with days before departure as a feature, on the flights and on Google's daily price history (`pip install -r analisis/requirements.txt`).
+- `analisis/predict.ipynb`: the v1 models on the 2025 Tokyo dataset, kept as a record.
