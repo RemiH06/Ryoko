@@ -1,0 +1,51 @@
+# CI de Ryoko: compila sin avisos, revisa el formato y corre las pruebas en cada push a main y en cada PR,
+# con la misma imagen de Elixir que construye producción (app/Dockerfile). Si pasan en un push a main, el job
+# `verde` (que no corre código del proyecto) adelanta esa rama al commit; Pixilate solo despliega lo que hay en
+# `verde` (cd.sh de 29.Bakery). Acciones solo de GitHub, fijadas por SHA, y sin secretos.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    container: hexpm/elixir:1.18.4-erlang-28.5.0.2-debian-trixie-20260610-slim
+    env:
+      MIX_ENV: test
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git build-essential ca-certificates
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: mix local.hex --force && mix local.rebar --force
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      - run: mix format --check-formatted
+      - run: mix test
+
+  verde:
+    needs: pruebas
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Sin --force: si `verde` no es ancestro de este commit, el push falla en vez de reescribir la rama.
+      - run: git push origin "${GITHUB_SHA}:refs/heads/verde"

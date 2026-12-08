@@ -62,6 +62,14 @@ bash ops/desplegar.sh
 
 It listens only on `127.0.0.1:8007` and is meant to be published privately (for example with `tailscale serve`); `RYOKO_USUARIOS` restricts it to the listed Tailscale logins. The database is backed up daily to `data/respaldos/` (last 7 days).
 
+### Continuous deployment
+
+Pull-based, with Bakery's `cd.sh`: GitHub never reaches the server. `.github/workflows/ci.yml` compiles without warnings, checks formatting and runs the tests on every push; when they pass on `main`, a second job fast-forwards the `verde` branch. Every 5 minutes the server fetches `verde` and, in manual mode, waits for «Desplegar ya» in the Bakery panel (in automatic mode it deploys on its own). New migrations always wait for approval and get a backup first. If the deploy or its health check fails, it goes back to the previous commit.
+
+`ops/salud.sh` is the health check for both: after a deploy it only checks the web and the container; every 5 minutes it also checks `/salud/recolector`, which answers 503 if the collector is down, paused (by hand or because Google blocked it) or has saved nothing for 3 hours while trips are pending. Bakery's agent sends a ntfy notification when that changes.
+
+`ops/desplegar.sh` is only for the first install: after that the clone stays on a detached commit and deploys go through `cd.sh ryoko --aprobar`.
+
 ### Backups
 
 The app writes a consistent copy every day with `VACUUM INTO` to `data/respaldos/`, on the same disk as the database. `ops/respaldo-remoto.sh` sends the newest one, gzipped, to another machine over SSH and checks the sha256 it answers. On the receiving side the key is limited to `ops/recibir-respaldo-ryoko`:

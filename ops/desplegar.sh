@@ -2,6 +2,8 @@
 # Despliega o actualiza Ryoko en el WSL de Pixilate. Idempotente.
 #   wsl -d Debian -- bash ~/srv/ryoko/ops/desplegar.sh
 # La primera vez: git clone https://github.com/RemiH06/Ryoko.git ~/srv/ryoko
+# Después despliega el CD de Bakery (README, "Continuous deployment"): el clon queda en un commit suelto y este
+# `git pull` falla a propósito. A mano: ~/.local/lib/bakery-cd/cd.sh ryoko --aprobar
 set -euo pipefail
 cd ~/srv/ryoko
 git pull --ff-only
