@@ -140,6 +140,11 @@ defmodule Ryoko.CuandoComprarTest do
       assert efectos.dias_observados == 1
       assert efectos.dias_con_historial == 36
       assert CuandoComprar.mejor(efectos.semana).etiqueta == "mar"
+
+      # Anticipación: un dato por viaje y día (35 de Google + 1 propio, aunque hubo 2 consultas)
+      semanas = Ryoko.Estadisticas.anticipacion(r.id)
+      assert semanas |> Enum.map(& &1.n) |> Enum.sum() == 25 * 36
+      assert Enum.all?(semanas, &(&1.semana in 15..25))
     end
 
     test "sin datos no hay mejor momento" do

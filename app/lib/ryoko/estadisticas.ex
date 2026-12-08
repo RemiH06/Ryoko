@@ -120,15 +120,34 @@ defmodule Ryoko.Estadisticas do
 
   @doc "Mediana por semanas de anticipación (días entre la observación y la salida)."
   def anticipacion(ruta_id) do
-    filas(
-      """
-      SELECT CAST((julianday(salida) - julianday(date(observada_en))) / 7 AS INTEGER) AS semana, precio_min
-      FROM consultas
-      WHERE ruta_id = ?1 AND estado = 'ok'
-      """,
-      [ruta_id]
+    # Unidad: un viaje en un día (hora de Guadalajara), con el precio más
+    # barato de ese día. Así la muestra horaria no pesa 12 veces más que el
+    # resto, y el historial de Google rellena los días que Ryoko no vio.
+    propias =
+      filas(
+        """
+        SELECT salida, regreso, date(observada_en, '-6 hours') AS fecha, MIN(precio_min)
+        FROM consultas
+        WHERE ruta_id = ?1 AND estado = 'ok' AND precio_min > 0
+        GROUP BY salida, regreso, fecha
+        """,
+        [ruta_id]
+      )
+
+    google =
+      filas(
+        "SELECT salida, regreso, fecha, precio FROM historial_google WHERE ruta_id = ?1",
+        [ruta_id]
+      )
+
+    # Las propias van al final: en un mismo viaje y día, ganan
+    (google ++ propias)
+    |> Map.new(fn [s, r, f, p] -> {{s, r, f}, p} end)
+    |> Enum.group_by(
+      fn {{s, _, f}, _} -> div(Date.diff(Date.from_iso8601!(s), Date.from_iso8601!(f)), 7) end,
+      fn {_, p} -> p end
     )
-    |> Enum.group_by(fn [s, _] -> s end, fn [_, p] -> p end)
+    |> Enum.filter(fn {semana, _} -> semana >= 0 end)
     |> Enum.sort()
     |> Enum.map(fn {semana, precios} ->
       %{semana: semana, mediana: mediana(precios), n: length(precios)}
