@@ -86,6 +86,77 @@ defmodule RyokoWeb.TableroTest do
     assert Rastreo.obtener_ruta!(ruta.id).estancias == "2,4"
   end
 
+  describe "solo ida" do
+    setup %{ruta: ruta} do
+      {:ok, ruta} = Rastreo.actualizar_ruta(ruta, %{estancias: "0,3,7"})
+
+      Rastreo.registrar(
+        ruta,
+        Date.add(Date.utc_today(), 10),
+        nil,
+        {:ok,
+         %{
+           vuelos: [%{precio: 800, aerolinea: "Volaris", escalas: 0, duracion_min: 80}],
+           perspectiva: %{nivel: 2, tipico: 900, rango_min: 850, rango_max: 1000}
+         }}
+      )
+
+      %{ruta: ruta}
+    end
+
+    test "inicio la muestra en su propia fila, sin tocar la del redondo", %{conn: conn, ruta: r} do
+      {:ok, view, _} = live(conn, ~p"/")
+      assert has_element?(view, "#ruta-#{r.id}", "$1,900")
+      assert has_element?(view, "#ruta-#{r.id}", "3,7 noches")
+      refute has_element?(view, "#ruta-#{r.id}", "$800")
+      assert has_element?(view, "#ruta-#{r.id}-ida", "$800")
+      assert has_element?(view, "#ruta-#{r.id}-ida", "solo ida")
+      refute has_element?(view, "#ruta-#{r.id}-ida", "$1,900")
+    end
+
+    test "el detalle cambia entre redondo y solo ida", %{conn: conn, ruta: r} do
+      {:ok, view, _} = live(conn, ~p"/rutas/#{r.id}")
+      assert has_element?(view, "#dato-minimo", "$1,900")
+      assert has_element?(view, "#tabla-baratos th", "Regresa")
+      refute has_element?(view, "#tabla-aerolineas", "Volaris")
+
+      view |> element("#modos a", "Solo ida") |> render_click()
+      assert_patch(view, ~p"/rutas/#{r.id}?viaje=ida")
+      assert has_element?(view, "#dato-minimo", "$800")
+      assert has_element?(view, "#dato-mediana", "$800")
+      assert has_element?(view, "#dato-rango", "Abajo del rango")
+      assert has_element?(view, "#tabla-aerolineas", "Volaris")
+      refute has_element?(view, "#tabla-aerolineas", "Viva")
+      refute has_element?(view, "#tabla-baratos th", "Regresa")
+
+      # La gráfica ya montada se entera por evento
+      assert_push_event(view, "grafica", %{
+        id: "g-salidas",
+        datos: %{series: [%{nombre: "Solo ida"}]}
+      })
+    end
+
+    test "quitarle la ida sola a la ruta regresa al redondo", %{conn: conn, ruta: r} do
+      {:ok, view, _} = live(conn, ~p"/rutas/#{r.id}?viaje=ida")
+      view |> element("#boton-editar") |> render_click()
+      view |> form("#form-editar", ruta: %{estancias: "3"}) |> render_submit()
+      assert has_element?(view, "#dato-minimo", "$1,900")
+      refute has_element?(view, "#modos")
+    end
+
+    test "una ruta que solo es de ida abre en ese modo", %{conn: conn} do
+      {:ok, r} =
+        Rastreo.crear_ruta(%{nombre: "Vuelta", origen: "NRT", destino: "GDL", estancias: "0"})
+
+      {:ok, view, html} = live(conn, ~p"/rutas/#{r.id}")
+      assert html =~ "solo ida"
+      refute has_element?(view, "#modos")
+
+      {:ok, view, _} = live(conn, ~p"/")
+      assert has_element?(view, "#ruta-#{r.id}-ida #activa-#{r.id}")
+    end
+  end
+
   test "ruta sin datos no truena", %{conn: conn} do
     {:ok, vacia} =
       Rastreo.crear_ruta(%{nombre: "Vacía", origen: "GDL", destino: "TIJ", estancias: "5"})

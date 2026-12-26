@@ -5,6 +5,7 @@ defmodule Ryoko.Rastreo.Consulta do
   schema "consultas" do
     belongs_to :ruta, Ryoko.Rastreo.Ruta
     field :salida, :date
+    # nil si es solo ida
     field :regreso, :date
     field :observada_en, :utc_datetime
     # "ok", "vacio" (Google no regresó vuelos) o "error"

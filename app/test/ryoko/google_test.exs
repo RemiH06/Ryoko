@@ -8,6 +8,11 @@ defmodule Ryoko.GoogleTest do
              "CBwQAhoeEgoyMDI3LTAxLTIwagcIARIDR0RMcgcIARIDTUVYGh4SCjIwMjctMDEtMjdqBwgBEgNNRVhyBwgBEgNHRExAAUgBcAGCAQsI____________AZgBAQ"
   end
 
+  test "tfs sencillo coincide con una URL que Google respondió con vuelos (Tokio-GDL, 2027-08-10)" do
+    assert Tfs.tfs("/m/07dfk", "GDL", ~D[2027-08-10], nil) ==
+             "CBwQAhojEgoyMDI3LTA4LTEwagwIAxIIL20vMDdkZmtyBwgBEgNHRExAAUgBcAGCAQsI____________AZgBAg"
+  end
+
   test "tfs de ciudad usa el tipo 3 como las URLs de Google" do
     # Primer tramo de una URL real de Guadalajara (/m/0jp26) a Tokio (/m/07dfk)
     tfs =

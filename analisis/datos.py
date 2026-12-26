@@ -2,6 +2,9 @@
 
 La base es la de producción (`data/ryoko.db`) o una copia de un respaldo; se
 abre de solo lectura. Otra ruta: variable de entorno RYOKO_DB.
+
+Solo carga viajes redondos: una ida sola (regreso NULL) cuesta otra cosa y
+mezclarla falsea los modelos.
 """
 import os
 import sqlite3
@@ -42,7 +45,7 @@ def rutas(con) -> pd.DataFrame:
 
 def consultas(con) -> pd.DataFrame:
     """Una fila por búsqueda (cualquier estado), con su ruta."""
-    df = pd.read_sql("select * from consultas", con).merge(rutas(con), on="ruta_id")
+    df = pd.read_sql("select * from consultas where regreso is not null", con).merge(rutas(con), on="ruta_id")
     df["observada_en"] = _hora_local(df["observada_en"])
     df["version"] = np.where(df["observada_en"].dt.year < 2026, "v1", "v2")
     return _viaje(df, "observada_en")
@@ -53,7 +56,7 @@ def vuelos(con) -> pd.DataFrame:
     df = pd.read_sql(
         """select v.*, c.ruta_id, c.salida, c.regreso, c.observada_en
            from vuelos v join consultas c on c.id = v.consulta_id
-           where c.estado = 'ok' and v.precio is not null""",
+           where c.estado = 'ok' and v.precio is not null and c.regreso is not null""",
         con,
     ).merge(rutas(con)[["ruta_id", "ruta"]], on="ruta_id")
     df["observada_en"] = _hora_local(df["observada_en"])
@@ -64,7 +67,7 @@ def vuelos(con) -> pd.DataFrame:
 
 def historial(con) -> pd.DataFrame:
     """Serie diaria de Google: el precio más barato de cada viaje, un punto por día."""
-    df = pd.read_sql("select * from historial_google", con).merge(rutas(con)[["ruta_id", "ruta"]], on="ruta_id")
+    df = pd.read_sql("select * from historial_google where regreso is not null", con).merge(rutas(con)[["ruta_id", "ruta"]], on="ruta_id")
     df["fecha"] = pd.to_datetime(df["fecha"])
     df["dow_fecha"] = df["fecha"].dt.dayofweek
     df["log_precio"] = np.log(df["precio"])

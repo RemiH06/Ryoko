@@ -202,6 +202,30 @@ defmodule Ryoko.CuandoComprarTest do
       assert con_efecto == Enum.to_list(20..32)
     end
 
+    test "las idas solas tienen sus propios efectos y no mueven los del redondo" do
+      r = ruta(%{estancias: "0,3"})
+
+      # Mismo descuento en los dos modos, pero en días de la semana distintos
+      puntos = fn regreso, barato ->
+        for v <- 1..25, d <- 0..34 do
+          salida = Date.add(~D[2027-06-01], v)
+          dia = Date.add(~D[2027-01-04], d)
+          precio = if Date.day_of_week(dia) == barato, do: 9_000, else: 10_000
+
+          %{ruta_id: r.id, salida: salida, regreso: regreso.(salida), fecha: dia, precio: precio}
+        end
+      end
+
+      Repo.insert_all(Ryoko.Rastreo.PuntoGoogle, puntos.(&Date.add(&1, 3), 2))
+      redondo = CuandoComprar.efectos(r.id, :redondo)
+      Repo.insert_all(Ryoko.Rastreo.PuntoGoogle, puntos.(fn _ -> nil end, 5))
+
+      assert CuandoComprar.efectos(r.id, :redondo) == redondo
+      assert CuandoComprar.mejor(redondo.semana).etiqueta == "mar"
+      ida = CuandoComprar.efectos(r.id, :sencillo)
+      assert CuandoComprar.mejor(ida.semana).etiqueta == "vie"
+    end
+
     test "sin datos no hay mejor momento" do
       r = ruta()
       efectos = CuandoComprar.efectos(r.id)

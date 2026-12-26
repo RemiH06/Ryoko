@@ -2,6 +2,7 @@ defmodule Ryoko.RastreoTest do
   use Ryoko.DataCase, async: true
 
   alias Ryoko.Rastreo
+  alias Ryoko.Rastreo.{PuntoGoogle, Ruta}
 
   @hoy ~D[2027-01-01]
 
@@ -103,6 +104,79 @@ defmodule Ryoko.RastreoTest do
 
     {:ok, vacia} = Rastreo.registrar(r, ~D[2027-01-03], ~D[2027-01-06], resultado([]))
     assert vacia.estado == "vacio"
+  end
+
+  describe "solo ida (estancia 0)" do
+    test "se combina con las demás estancias y no lleva regreso" do
+      r = ruta(%{estancias: "0, 3"})
+      assert Ruta.modos(r) == [:redondo, :sencillo]
+      assert Ruta.modos(%{r | estancias: "0"}) == [:sencillo]
+      assert Ruta.modos(%{r | estancias: "3,7"}) == [:redondo]
+
+      {idas, redondos} =
+        Rastreo.pendientes(@hoy, 1000) |> Enum.split_with(fn {_, _, re} -> is_nil(re) end)
+
+      assert {length(idas), length(redondos)} == {10, 10}
+      assert Enum.all?(redondos, fn {_, s, re} -> Date.diff(re, s) == 3 end)
+    end
+
+    test "el límite de Google cuenta hasta la salida" do
+      ruta(%{estancias: "0", horizonte_dias: 330})
+      salidas = Rastreo.pendientes(@hoy, 10_000) |> Enum.map(fn {_, s, _} -> s end)
+      assert length(salidas) == 328
+      assert Date.diff(Enum.max(salidas, Date), @hoy) == 328
+    end
+
+    test "su observación y sus errores no tocan al redondo de la misma salida" do
+      r = ruta(%{estancias: "0,3"})
+      ahora = DateTime.new!(@hoy, ~T[08:00:00])
+      tocan = fn -> Rastreo.pendientes(@hoy, 1000) |> Enum.map(fn {_, s, re} -> {s, re} end) end
+
+      {:ok, c} = Rastreo.registrar(r, ~D[2027-01-04], nil, resultado([900]), ahora)
+      assert {c.estado, c.regreso, c.precio_min} == {"ok", nil, 900}
+      assert {~D[2027-01-06], nil} in tocan.()
+      refute {~D[2027-01-04], nil} in tocan.()
+      assert {~D[2027-01-04], ~D[2027-01-07]} in tocan.()
+
+      for _ <- 1..3, do: Rastreo.registrar(r, ~D[2027-01-05], nil, {:error, :x}, ahora)
+      refute {~D[2027-01-05], nil} in tocan.()
+      assert {~D[2027-01-05], ~D[2027-01-08]} in tocan.()
+    end
+
+    test "guarda su historial sin repetir días y aparte del redondo" do
+      r = ruta(%{estancias: "0,3"})
+      ahora = DateTime.new!(@hoy, ~T[18:00:00])
+      historial = for d <- 5..1//-1, do: {Date.add(@hoy, -d), 900 + d}
+      {:ok, res} = resultado([900])
+      res = {:ok, Map.put(res, :historial, historial)}
+
+      for regreso <- [nil, nil, ~D[2027-01-07], ~D[2027-01-07]],
+          do: {:ok, _} = Rastreo.registrar(r, ~D[2027-01-04], regreso, res, ahora)
+
+      puntos = Repo.all(PuntoGoogle)
+      assert Enum.count(puntos, &is_nil(&1.regreso)) == 5
+      assert Enum.count(puntos, & &1.regreso) == 5
+    end
+
+    test "la base no admite dos puntos del mismo día de una ida sola" do
+      # Un índice único normal no ve iguales dos NULL: lo cubre uno parcial
+      r = ruta(%{estancias: "0"})
+      punto = %{ruta_id: r.id, salida: ~D[2027-01-04], fecha: ~D[2026-12-30], precio: 900}
+
+      assert {1, _} = Repo.insert_all(PuntoGoogle, [punto, punto], on_conflict: :nothing)
+    end
+
+    test "agregarla conserva la muestra horaria de los redondos y suma la suya" do
+      r = ruta(%{estancias: "15,22", horizonte_dias: 330})
+      redonda = Rastreo.muestra(r, @hoy)
+
+      {idas, redondos} =
+        Rastreo.muestra(%{r | estancias: "0,15,22"}, @hoy)
+        |> Enum.split_with(fn {_, re} -> is_nil(re) end)
+
+      assert redondos == redonda
+      assert Enum.map(idas, &elem(&1, 0)) == Enum.map(redonda, &elem(&1, 0))
+    end
   end
 
   test "intercala rutas para que avancen a la par" do

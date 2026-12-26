@@ -1,5 +1,5 @@
 defmodule Ryoko.Rastreo.Vuelo do
-  @moduledoc "Un itinerario de ida que Google ofreció en una consulta, con el precio del viaje redondo."
+  @moduledoc "Un itinerario de ida que Google ofreció en una consulta, con el precio del viaje completo (redondo o solo ida)."
   use Ecto.Schema
 
   schema "vuelos" do

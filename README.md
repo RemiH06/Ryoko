@@ -27,8 +27,9 @@ Version 1 (Python + Playwright, 2024–2025) lives in `legacy/`; its Excel datas
 ## How it works
 
 - **No browser.** The search URL carries a protobuf (`tfs`) that Ryoko encodes itself (`app/lib/ryoko/google/tfs.ex`). The response page embeds the flight data as JSON, which is parsed directly instead of scraping CSS classes. One query takes about one second.
-- **What gets queried.** Each active route generates one trip per departure day within its horizon (up to 330 days) and per stay length. A trip is queried again when its last observation is older than its freshness: daily up to 60 days ahead, every 3 days up to 180, weekly beyond that.
+- **What gets queried.** Each active route generates one trip per departure day within its horizon (up to 330 days) and per stay length in nights; stay 0 means one way and can be combined with the others (`0,15,22`). A trip is queried again when its last observation is older than its freshness: daily up to 60 days ahead, every 3 days up to 180, weekly beyond that.
 - **Concurrency.** Queries run in parallel processes (`Task.async_stream`) with random pauses, because the real limit is how much Google tolerates, not the machine. If Google blocks, the collector pauses itself (1 h, doubling up to 12 h).
+- **One way and round trip never mix.** Every statistic is computed for one of the two: the home page has a row for each and the route page switches between them (`?viaje=ida`).
 - **Dashboard.** Cheapest current price per route compared with Google's typical range, price by departure date, daily evolution, how far in advance to buy, departure weekday, airlines and the 10 cheapest trips. It updates live while the collector works.
 
 ## Layout
@@ -89,7 +90,7 @@ Restore: `gunzip -c ryoko-*.db.gz > data/ryoko.db` with the service stopped, own
 
 ## Features
 
-- Background price collection for any number of routes, with several airports per side (`MEX,NLU`) or a whole city (`/m/07dfk` is Tokyo).
+- Background price collection for any number of routes, with several airports per side (`MEX,NLU`) or a whole city (`/m/07dfk` is Tokyo), round trip, one way or both.
 - Dashboard with statistics per destination and a form to add routes.
 - History imported from the v1 Excel datasets (Guadalajara to Tokyo and to Mexico City, 2025).
 - `analisis/precios.ipynb`: reads the SQLite database (`data/ryoko.db` or `RYOKO_DB`) and trains price models with days before departure as a feature, on the flights and on Google's daily price history (`pip install -r analisis/requirements.txt`).

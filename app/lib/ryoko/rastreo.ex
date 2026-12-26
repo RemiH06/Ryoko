@@ -5,8 +5,9 @@ defmodule Ryoko.Rastreo do
   ## Qué se consulta y cada cuándo
 
   Cada ruta activa genera un viaje por cada día de salida dentro de su
-  horizonte y cada estancia (`salida + noches = regreso`), siempre que el
-  regreso caiga a 328 días o menos (más lejos, Google no busca). Un viaje vuelve a
+  horizonte y cada estancia (`salida + noches = regreso`; la estancia 0 es
+  solo ida, con regreso nil), siempre que su último vuelo caiga a 328 días o
+  menos (más lejos, Google no busca). Un viaje vuelve a
   consultarse cuando su última observación buena es más vieja que su
   frescura, que depende de qué tan lejos está la salida:
 
@@ -19,7 +20,7 @@ defmodule Ryoko.Rastreo do
 
   Aparte, una muestra horaria (ver `muestra/2`) consulta unos 11 viajes fijos
   por ruta cada 2 horas, para medir a qué hora del día conviene comprar:
-  unas 130 consultas más por ruta al día.
+  unas 130 consultas más por ruta al día, el doble si combina redondo y solo ida.
 
   Cada búsqueda trae además el historial de Google del mismo viaje (un precio
   por día, ~60 días): se guarda en `historial_google` sin repetir días.
@@ -78,7 +79,7 @@ defmodule Ryoko.Rastreo do
   # distintas del mismo día; el plan diario consulta cada viaje una vez y casi
   # siempre a la misma hora. La muestra son viajes con fecha fija (salidas cada
   # @muestra_paso días contados desde @ancla, entre 7 y 120 días adelante, con
-  # la primera estancia de la ruta) que se consultan cada @muestra_horas horas.
+  # la primera estancia de cada modo) que se consultan cada @muestra_horas horas.
   # Como las fechas se cuentan desde un ancla fija, un viaje sigue en la
   # muestra día tras día hasta que le faltan menos de 7 días para salir.
   @ancla ~D[2026-01-01]
@@ -88,13 +89,15 @@ defmodule Ryoko.Rastreo do
 
   @doc "Viajes de la muestra horaria de una ruta en la fecha `hoy`."
   def muestra(%Ruta{} = ruta, hoy) do
-    noches = ruta |> Ruta.estancias_lista() |> hd()
+    # La primera estancia redonda y la ida sola, si están
+    estancias = ruta |> Ruta.estancias_lista() |> Enum.uniq_by(&(&1 == 0))
 
     for dias <- @muestra_dias,
         dias <= ruta.horizonte_dias,
         salida = Date.add(hoy, dias),
         rem(Date.diff(salida, @ancla), @muestra_paso) == 0,
-        do: {salida, Date.add(salida, noches)}
+        noches <- estancias,
+        do: Ruta.viaje(salida, noches)
   end
 
   @doc """
@@ -126,9 +129,9 @@ defmodule Ryoko.Rastreo do
       |> Enum.map(fn ruta ->
         for dias <- 1..ruta.horizonte_dias,
             noches <- Ruta.estancias_lista(ruta),
-            salida = Date.add(hoy, dias),
-            regreso = Date.add(salida, noches),
-            Date.diff(regreso, hoy) <= @limite_google,
+            # En tupla: `regreso = nil` suelto sería un filtro falso y saltaría la ida sola
+            {salida, regreso} = Ruta.viaje(Date.add(hoy, dias), noches),
+            Date.diff(regreso || salida, hoy) <= @limite_google,
             clave = {ruta.id, salida, regreso},
             not MapSet.member?(ya, clave),
             toca?(Map.get(ultimas, clave), hoy, frescura(dias)),
@@ -267,9 +270,10 @@ defmodule Ryoko.Rastreo do
 
     ultima =
       from(p in PuntoGoogle,
-        where: p.ruta_id == ^ruta.id and p.salida == ^salida and p.regreso == ^regreso,
+        where: p.ruta_id == ^ruta.id and p.salida == ^salida,
         select: max(p.fecha)
       )
+      |> con_regreso(regreso)
       |> Repo.one()
 
     filas =
@@ -281,4 +285,7 @@ defmodule Ryoko.Rastreo do
     if filas != [], do: Repo.insert_all(PuntoGoogle, filas, on_conflict: :nothing)
     :ok
   end
+
+  defp con_regreso(consulta, nil), do: where(consulta, [p], is_nil(p.regreso))
+  defp con_regreso(consulta, regreso), do: where(consulta, [p], p.regreso == ^regreso)
 end

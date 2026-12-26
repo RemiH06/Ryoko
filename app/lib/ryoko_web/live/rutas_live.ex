@@ -1,5 +1,5 @@
 defmodule RyokoWeb.RutasLive do
-  @moduledoc "Inicio: una fila de tablero por ruta, el estado del recolector y el alta de rutas."
+  @moduledoc "Inicio: una fila por ruta y modo (redondo, solo ida), el estado del recolector y el alta de rutas."
   use RyokoWeb, :live_view
 
   alias Ryoko.{Estadisticas, Rastreo, Recolector}
@@ -23,7 +23,7 @@ defmodule RyokoWeb.RutasLive do
     rutas = Rastreo.listar_rutas()
 
     assign(socket,
-      rutas: rutas,
+      filas: for(ruta <- rutas, modo <- Ruta.modos(ruta), do: {ruta, modo}),
       resumen: Estadisticas.resumen_rutas(rutas),
       recolector: Recoleccion.estado()
     )
@@ -100,7 +100,7 @@ defmodule RyokoWeb.RutasLive do
         <.alta :if={@mostrar_alta} form={@form} />
 
         <%!-- Encabezados de columna solo en pantallas anchas; en celular cada fila es una tarjeta --%>
-        <div class="hidden grid-cols-[minmax(0,1.6fr)_1.1fr_0.8fr_1fr_0.9fr_auto] gap-4 px-4 pb-2 text-xs text-tinta-2 md:grid">
+        <div class="hidden grid-cols-[minmax(0,1.6fr)_1.1fr_0.8fr_1fr_0.9fr_7rem] gap-4 px-4 pb-2 text-xs text-tinta-2 md:grid">
           <span>Ruta</span>
           <span>Más barato hoy</span>
           <span>Mediana</span>
@@ -113,8 +113,11 @@ defmodule RyokoWeb.RutasLive do
           id="rutas"
           class="divide-y divide-borde overflow-hidden rounded-md border border-borde bg-sup"
         >
-          <li :for={ruta <- @rutas} id={"ruta-#{ruta.id}"}>
-            <.fila ruta={ruta} resumen={@resumen[ruta.id]} />
+          <li
+            :for={{ruta, modo} <- @filas}
+            id={if modo == :sencillo, do: "ruta-#{ruta.id}-ida", else: "ruta-#{ruta.id}"}
+          >
+            <.fila ruta={ruta} modo={modo} resumen={@resumen[{ruta.id, modo}]} />
           </li>
         </ul>
       </section>
@@ -123,18 +126,28 @@ defmodule RyokoWeb.RutasLive do
   end
 
   attr :ruta, Ruta, required: true
+  attr :modo, :atom, required: true
   attr :resumen, :map, required: true
 
   defp fila(assigns) do
     ~H"""
     <div class={[
-      "grid grid-cols-2 items-center gap-x-4 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1.6fr)_1.1fr_0.8fr_1fr_0.9fr_auto]",
+      "grid grid-cols-2 items-center gap-x-4 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1.6fr)_1.1fr_0.8fr_1fr_0.9fr_7rem]",
       !@ruta.activa && "opacity-60"
     ]}>
-      <.link navigate={~p"/rutas/#{@ruta.id}"} class="col-span-2 min-w-0 md:col-span-1 group">
+      <.link
+        navigate={
+          if @modo == :sencillo, do: ~p"/rutas/#{@ruta.id}?viaje=ida", else: ~p"/rutas/#{@ruta.id}"
+        }
+        class="col-span-2 min-w-0 md:col-span-1 group"
+      >
         <span class="block truncate font-medium group-hover:text-ambar">{@ruta.nombre}</span>
         <span class="cifra block truncate text-xs text-tinta-2">
-          {@ruta.origen} → {@ruta.destino} · {@ruta.estancias} noches
+          {@ruta.origen} → {@ruta.destino} ·
+          <span class={@modo == :sencillo && "font-medium text-tinta"}>{F.estancias(
+            @ruta.estancias,
+            @modo
+          )}</span>
         </span>
       </.link>
 
@@ -143,7 +156,8 @@ defmodule RyokoWeb.RutasLive do
         <%= if @resumen.minimo do %>
           <span class="cifra block text-lg font-semibold text-ambar">{F.pesos(@resumen.minimo.precio)}</span>
           <span class="block text-xs text-tinta-2">
-            sale {F.fecha(@resumen.minimo.salida)}, {@resumen.minimo.noches} noches
+            sale {F.fecha(@resumen.minimo.salida)}{if @resumen.minimo.noches,
+              do: ", #{@resumen.minimo.noches} noches"}
           </span>
         <% else %>
           <span class="block text-sm text-tinta-2">Sin datos todavía</span>
@@ -177,7 +191,9 @@ defmodule RyokoWeb.RutasLive do
         <span class="block text-xs text-tinta-2">{@resumen.observaciones} consultas</span>
       </div>
 
+      <%!-- Pausa la ruta entera, así que va una sola vez aunque tenga dos filas --%>
       <button
+        :if={@modo == hd(Ruta.modos(@ruta))}
         id={"activa-#{@ruta.id}"}
         phx-click="alternar_activa"
         phx-value-id={@ruta.id}
@@ -204,7 +220,7 @@ defmodule RyokoWeb.RutasLive do
       <.input field={@form[:nombre]} label="Nombre" placeholder="Guadalajara → Lima" />
       <.input
         field={@form[:estancias]}
-        label="Noches de cada viaje, separadas por comas"
+        label="Noches de cada viaje, separadas por comas (0 es solo ida)"
         placeholder="15,22,29"
       />
       <.input

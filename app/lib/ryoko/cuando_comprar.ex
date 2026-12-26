@@ -24,7 +24,8 @@ defmodule Ryoko.CuandoComprar do
       que el nivel de cada viaje se descuenta y queda solo la curva.
 
   Cada efecto trae su intervalo de 95 % (1.96 errores estándar) y su `n`.
-  Es "claro" si el intervalo no cruza el cero. Las horas y fechas son de
+  Es "claro" si el intervalo no cruza el cero. Redondo y solo ida se miden
+  aparte: sus curvas no tienen por qué parecerse. Las horas y fechas son de
   Guadalajara (UTC-6). Es descriptivo: muestra patrones de lo observado, no
   promete el precio de mañana.
   """
@@ -37,12 +38,14 @@ defmodule Ryoko.CuandoComprar do
   @dias ~w(lun mar mié jue vie sáb dom)
 
   @doc """
-  Efectos de una ruta. Cada lista trae `%{clave, etiqueta, efecto, ic, n}`
+  Efectos de una ruta en un modo. Cada lista trae `%{clave, etiqueta, efecto, ic, n}`
   (efecto e ic en porcentaje; nil si hay menos de #{@minimo_n} datos).
   """
-  def efectos(ruta_id) do
-    obs = observaciones(ruta_id)
-    diarias = obs |> diarias() |> con_historial(historial_google(ruta_id))
+  def efectos(ruta_id, modo \\ :redondo) do
+    # Lo que vale `regreso IS NULL` en SQLite para este modo
+    sin_regreso = if modo == :sencillo, do: 1, else: 0
+    obs = observaciones(ruta_id, sin_regreso)
+    diarias = obs |> diarias() |> con_historial(historial_google(ruta_id, sin_regreso))
 
     %{
       hora: hora(obs),
@@ -61,10 +64,13 @@ defmodule Ryoko.CuandoComprar do
     Map.merge(historial, diarias, fn _viaje, google, propias -> Map.merge(google, propias) end)
   end
 
-  defp historial_google(ruta_id) do
+  defp historial_google(ruta_id, sin_regreso) do
     Repo.query!(
-      "SELECT salida, regreso, fecha, precio FROM historial_google WHERE ruta_id = ?1 AND precio > 0",
-      [ruta_id]
+      """
+      SELECT salida, regreso, fecha, precio FROM historial_google
+      WHERE ruta_id = ?1 AND (regreso IS NULL) = ?2 AND precio > 0
+      """,
+      [ruta_id, sin_regreso]
     ).rows
     |> Enum.group_by(fn [s, r, _, _] -> {s, r} end)
     |> Map.new(fn {viaje, filas} ->
@@ -86,13 +92,13 @@ defmodule Ryoko.CuandoComprar do
   end
 
   # Una fila por consulta buena: viaje, fecha y hora locales, log del precio
-  defp observaciones(ruta_id) do
+  defp observaciones(ruta_id, sin_regreso) do
     Repo.query!(
       """
       SELECT salida, regreso, observada_en, precio_min FROM consultas
-      WHERE ruta_id = ?1 AND estado = 'ok' AND precio_min > 0
+      WHERE ruta_id = ?1 AND (regreso IS NULL) = ?2 AND estado = 'ok' AND precio_min > 0
       """,
-      [ruta_id]
+      [ruta_id, sin_regreso]
     ).rows
     |> Enum.map(fn [salida, regreso, obs, precio] ->
       local = obs |> a_fecha_hora() |> DateTime.add(@utc_offset)

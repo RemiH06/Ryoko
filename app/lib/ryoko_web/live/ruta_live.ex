@@ -1,8 +1,12 @@
 defmodule RyokoWeb.RutaLive do
-  @moduledoc "Estadísticas de una ruta: qué cuesta hoy cada fecha y cómo se ha movido el precio."
+  @moduledoc """
+  Estadísticas de una ruta: qué cuesta hoy cada fecha y cómo se ha movido el
+  precio. Muestra un solo modo a la vez, redondo o solo ida (`?viaje=ida`).
+  """
   use RyokoWeb, :live_view
 
   alias Ryoko.{CuandoComprar, Estadisticas, Rastreo, Recolector}
+  alias Ryoko.Rastreo.Ruta
   alias RyokoWeb.Recoleccion
 
   @refresco_ms 5_000
@@ -18,21 +22,32 @@ defmodule RyokoWeb.RutaLive do
     {:ok,
      socket
      |> assign(ruta: ruta, page_title: ruta.nombre, refresco: false, editando: false)
-     |> assign(form: to_form(Rastreo.cambiar_ruta(ruta)))
-     |> cargar()}
+     |> assign(form: to_form(Rastreo.cambiar_ruta(ruta)))}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    pedido = if params["viaje"] == "ida", do: :sencillo, else: :redondo
+    {:noreply, socket |> assign(modo: elegir_modo(socket.assigns.ruta, pedido)) |> cargar()}
+  end
+
+  # El modo pedido, o el único que tiene la ruta
+  defp elegir_modo(ruta, pedido) do
+    modos = Ruta.modos(ruta)
+    if pedido in modos, do: pedido, else: hd(modos)
   end
 
   defp cargar(socket) do
-    id = socket.assigns.ruta.id
-    vigentes = Estadisticas.vigentes(id)
-    efectos = efectos(socket.assigns[:efectos], id)
+    %{ruta: %{id: id}, modo: modo} = socket.assigns
+    vigentes = Estadisticas.vigentes(id, modo)
+    efectos = efectos(socket.assigns[:efectos], id, modo)
 
     graficas = %{
       "g-hora" => divergente(efectos.hora),
       "g-semana" => divergente(efectos.semana),
       "g-mes" => divergente(efectos.mes),
       "g-salidas" => %{series: Estadisticas.por_salida(vigentes)},
-      "g-evolucion" => evolucion(Estadisticas.evolucion(id)),
+      "g-evolucion" => evolucion(Estadisticas.evolucion(id, modo)),
       "g-anticipacion" => divergente(efectos.anticipacion),
       "g-dias" => barras(Estadisticas.por_dia_semana(vigentes), & &1.dia, &"#{&1.n} viajes")
     }
@@ -47,21 +62,25 @@ defmodule RyokoWeb.RutaLive do
         else: socket
 
     assign(socket,
-      resumen: Estadisticas.resumen(id),
+      resumen: Estadisticas.resumen(id, modo),
       baratos: Estadisticas.mas_baratos(vigentes),
-      aerolineas: Estadisticas.aerolineas(id) |> Enum.take(8),
+      aerolineas: Estadisticas.aerolineas(id, modo) |> Enum.take(8),
       efectos: efectos,
       graficas: graficas,
       recolector: Recoleccion.estado()
     )
   end
 
-  defp efectos(%{calculados: t} = previos, id) do
-    if System.monotonic_time(:millisecond) - t < @efectos_ms, do: previos, else: efectos(nil, id)
+  defp efectos(%{calculados: t, modo: modo} = previos, id, modo) do
+    if System.monotonic_time(:millisecond) - t < @efectos_ms,
+      do: previos,
+      else: efectos(nil, id, modo)
   end
 
-  defp efectos(_, id),
-    do: Map.put(CuandoComprar.efectos(id), :calculados, System.monotonic_time(:millisecond))
+  defp efectos(_, id, modo) do
+    CuandoComprar.efectos(id, modo)
+    |> Map.merge(%{calculados: System.monotonic_time(:millisecond), modo: modo})
+  end
 
   defp evolucion(dias) do
     %{
@@ -104,6 +123,7 @@ defmodule RyokoWeb.RutaLive do
          socket
          |> put_flash(:info, "Ruta actualizada")
          |> assign(ruta: ruta, page_title: ruta.nombre, editando: false)
+         |> assign(modo: elegir_modo(ruta, socket.assigns.modo))
          |> assign(form: to_form(Rastreo.cambiar_ruta(ruta)))
          |> cargar()}
 
@@ -145,7 +165,7 @@ defmodule RyokoWeb.RutaLive do
           <h1 class="text-2xl font-semibold">{@ruta.nombre}</h1>
 
           <p class="cifra text-sm text-tinta-2">
-            {@ruta.origen} → {@ruta.destino} · {@ruta.estancias} noches · {@ruta.horizonte_dias} días hacia adelante
+            {@ruta.origen} → {@ruta.destino} · {F.estancias(@ruta.estancias, @modo)} · {@ruta.horizonte_dias} días hacia adelante
             <span :if={!@ruta.activa} class="text-alto">· en pausa</span>
           </p>
         </div>
@@ -170,7 +190,7 @@ defmodule RyokoWeb.RutaLive do
         class="mt-4 grid gap-x-4 rounded-md border border-borde bg-sup p-4 sm:grid-cols-2"
       >
         <.input field={@form[:nombre]} label="Nombre" />
-        <.input field={@form[:estancias]} label="Noches de cada viaje" />
+        <.input field={@form[:estancias]} label="Noches de cada viaje (0 es solo ida)" />
         <.input
           field={@form[:horizonte_dias]}
           type="number"
@@ -187,12 +207,39 @@ defmodule RyokoWeb.RutaLive do
         </div>
       </.form>
 
+      <nav
+        :if={length(Ruta.modos(@ruta)) > 1}
+        id="modos"
+        aria-label="Tipo de viaje"
+        class="mt-4 inline-flex divide-x divide-borde overflow-hidden rounded-md border border-borde text-sm"
+      >
+        <.link
+          :for={
+            {modo, texto, icono, destino} <- [
+              {:redondo, "Redondo", "hero-arrows-right-left-mini", ~p"/rutas/#{@ruta.id}"},
+              {:sencillo, "Solo ida", "hero-arrow-right-mini", ~p"/rutas/#{@ruta.id}?viaje=ida"}
+            ]
+          }
+          patch={destino}
+          aria-current={@modo == modo && "page"}
+          class={[
+            "inline-flex items-center gap-1.5 px-3 py-1.5 transition-colors",
+            if(@modo == modo,
+              do: "bg-sup-2 font-medium text-ambar",
+              else: "text-tinta-2 hover:text-ambar"
+            )
+          ]}
+        >
+          <.icon name={icono} class="size-4" /> {texto}
+        </.link>
+      </nav>
+
       <section aria-label="Resumen" class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <.dato titulo="Más barato hoy" id="dato-minimo">
           <%= if @resumen.minimo do %>
             <span class="cifra text-2xl font-semibold text-ambar">{F.pesos(@resumen.minimo.precio)}</span>
             <span class="text-xs text-tinta-2">
-              {F.fecha(@resumen.minimo.salida)} a {F.fecha(@resumen.minimo.regreso)}
+              {F.viaje(@resumen.minimo)}
             </span>
           <% else %>
             <span class="text-tinta-2">Sin datos todavía</span>
@@ -230,7 +277,12 @@ defmodule RyokoWeb.RutaLive do
         <.panel
           id="g-salidas"
           titulo="Precio hoy por fecha de salida"
-          nota="El viaje redondo más barato para cada salida, según la última consulta. Una línea por estancia."
+          nota={
+            if @modo == :sencillo,
+              do: "La ida sola más barata para cada salida, según la última consulta.",
+              else:
+                "El viaje redondo más barato para cada salida, según la última consulta. Una línea por estancia."
+          }
           tipo="tiempo"
           datos={@graficas["g-salidas"]}
           ancho
@@ -253,7 +305,7 @@ defmodule RyokoWeb.RutaLive do
           <h2 id="t-aerolineas" class="font-medium">Aerolíneas de la última semana</h2>
 
           <p class="text-xs text-tinta-2">
-            Precio del viaje redondo en los itinerarios que mostró Google.
+            Precio {if @modo == :sencillo, do: "de la ida sola", else: "del viaje redondo"} en los itinerarios que mostró Google.
           </p>
 
           <table id="tabla-aerolineas" class="mt-3 w-full text-sm">
@@ -293,9 +345,9 @@ defmodule RyokoWeb.RutaLive do
               <tr>
                 <th class="px-4 pb-2 font-normal">Sale</th>
 
-                <th class="pb-2 font-normal">Regresa</th>
+                <th :if={@modo == :redondo} class="pb-2 font-normal">Regresa</th>
 
-                <th class="pb-2 font-normal">Noches</th>
+                <th :if={@modo == :redondo} class="pb-2 font-normal">Noches</th>
 
                 <th class="pb-2 text-right font-normal">Precio</th>
 
@@ -309,9 +361,9 @@ defmodule RyokoWeb.RutaLive do
               <tr :for={v <- @baratos}>
                 <td class="px-4 py-2">{F.fecha(v.salida)}</td>
 
-                <td class="py-2">{F.fecha(v.regreso)}</td>
+                <td :if={@modo == :redondo} class="py-2">{F.fecha(v.regreso)}</td>
 
-                <td class="cifra py-2">{v.noches}</td>
+                <td :if={@modo == :redondo} class="cifra py-2">{v.noches}</td>
 
                 <td class="cifra py-2 text-right font-semibold text-ambar">{F.pesos(v.precio)}</td>
 

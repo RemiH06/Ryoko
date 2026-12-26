@@ -65,6 +65,27 @@ defmodule Ryoko.RecolectorTest do
     terminar()
   end
 
+  test "una ida sola se busca sin regreso y se guarda" do
+    yo = self()
+    [ruta] = Rastreo.listar_rutas()
+    {:ok, _} = Rastreo.actualizar_ruta(ruta, %{estancias: "0"})
+
+    arrancar(fn "GDL", "MEX", _s, regreso ->
+      send(yo, {:regreso, regreso})
+      historial = [{Date.add(Date.utc_today(), -5), 950}]
+      {:ok, %{vuelos: [%{precio: 999, escalas: 0}], perspectiva: nil, historial: historial}}
+    end)
+
+    for _ <- 1..4, do: assert_receive({:rastreo, {:consulta, _}}, 2_000)
+    for _ <- 1..4, do: assert_receive({:regreso, nil})
+
+    assert Repo.all(from c in Consulta, select: {c.regreso, c.precio_min}) ==
+             List.duplicate({nil, 999}, 4)
+
+    assert Rastreo.pendientes(Date.utc_today(), 100) == []
+    terminar()
+  end
+
   test "un bloqueo pausa el recolector y no se registra como error del viaje" do
     arrancar(fn _, _, _, _ -> {:error, {:bloqueo, 429}} end)
 

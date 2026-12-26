@@ -56,6 +56,18 @@ defmodule RyokoWeb.Formato do
 
   def hora(nil), do: "sin dato"
 
+  @doc ~s(Estancias de una ruta en un modo: "15,22 noches" o "solo ida")
+  def estancias(_texto, :sencillo), do: "solo ida"
+
+  def estancias(texto, :redondo) do
+    noches = texto |> String.split(",", trim: true) |> Enum.reject(&(String.to_integer(&1) == 0))
+    Enum.join(noches, ",") <> " noches"
+  end
+
+  @doc ~s("sáb 10 abr a dom 25 abr", o "sale sáb 10 abr" si es solo ida)
+  def viaje(%{salida: salida, regreso: nil}), do: "sale #{fecha(salida)}"
+  def viaje(%{salida: salida, regreso: regreso}), do: "#{fecha(salida)} a #{fecha(regreso)}"
+
   def duracion(nil), do: ""
   def duracion(min) when min < 60, do: "#{min} min"
   def duracion(min) when rem(min, 60) == 0, do: "#{div(min, 60)} h"
